@@ -1,0 +1,136 @@
+/* The application sets data-theme to the resolved mode, including in system mode. */
+:root {
+  color-scheme: light;
+  --oa-page: #f4f7fc;
+  --oa-surface: #ffffff;
+  --oa-raised: #ffffff;
+  --oa-subtle: #eff4fb;
+  --oa-control: #ffffff;
+  --oa-text: #19263f;
+  --oa-secondary: #40516d;
+  --oa-muted: #52627c;
+  --oa-border: #dfe6f0;
+  --oa-control-border: #71819a;
+  --oa-focus: #1854bf;
+
+  --oa-primary: #2456c7;
+  --oa-primary-hover: #1745ae;
+  --oa-on-primary: #ffffff;
+  --oa-hover: #edf3fc;
+  --oa-selected: #e3edff;
+  --oa-selected-hover: #d5e4ff;
+  --oa-disabled: #e7ecf3;
+
+  --oa-success: #096b51;
+  --oa-success-bg: #ddf6ec;
+  --oa-warning: #854802;
+  --oa-warning-bg: #fff0d8;
+  --oa-danger: #a32e26;
+  --oa-danger-bg: #ffebe7;
+  --oa-danger-hover: #ffd9d1;
+  --oa-notification: #d53944;
+
+  /* Additional categories used by avatars, shortcuts and calendar events. */
+  --oa-violet: #6340b3;
+  --oa-violet-bg: #eee7ff;
+  --oa-cyan: #076989;
+  --oa-cyan-bg: #daf4fc;
+  --oa-rose: #ae2c54;
+  --oa-rose-bg: #ffe7ed;
+  --oa-chart-track: #dce7fa;
+  --oa-chart-reserved: #985600;
+
+  /* Keep dashboard text readable over the skyline, even in narrow layouts. */
+  --oa-banner: #e9f2ff;
+  --oa-banner-shade: #e9f2ff99;
+  --oa-banner-edge: #e9f2ff00;
+  --oa-banner-title: #183561;
+  --oa-banner-text: #293f62;
+  --oa-banner-divider: #b7cde9;
+  --oa-sun: #a56200;
+  --oa-sun-fill: #ffe098;
+
+  --oa-inverse: #243551;
+  --oa-on-inverse: #ffffff;
+  --oa-inverse-hover: #3b4c68;
+  --oa-scrim: #17244760;
+  --oa-panel-shadow: 0 2px 5px #1f457005, 0 0 0 1px #213b6607;
+  --oa-shadow: 0 2px 6px #17386d20;
+  --oa-dialog-shadow: 0 18px 54px #19264030;
+
+  /* Document and seal colors remain constant in both modes. */
+  --oa-paper: #ffffff;
+  --oa-ink: #202a3d;
+  --oa-paper-muted: #4b5971;
+  --oa-paper-line: #c2ccdb;
+  --oa-seal: #c2241a;
+
+  color: var(--oa-text);
+  background: var(--oa-page);
+  accent-color: var(--oa-primary);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --oa-page: #101724;
+  --oa-surface: #192333;
+  --oa-raised: #202e42;
+  --oa-subtle: #223146;
+  --oa-control: #141e2d;
+  --oa-text: #ebf1fd;
+  --oa-secondary: #cfddf1;
+  --oa-muted: #b8c7dd;
+  --oa-border: #35475f;
+  --oa-control-border: #8297b4;
+  --oa-focus: #9dccff;
+
+  --oa-primary: #a7c7ff;
+  --oa-primary-hover: #c9deff;
+  --oa-on-primary: #0b3064;
+  --oa-hover: #263950;
+  --oa-selected: #253e62;
+  --oa-selected-hover: #30496e;
+  --oa-disabled: #303f54;
+
+  --oa-success: #80e4be;
+  --oa-success-bg: #133e36;
+  --oa-warning: #ffcf89;
+  --oa-warning-bg: #49331a;
+  --oa-danger: #ffaca5;
+  --oa-danger-bg: #4b262d;
+  --oa-danger-hover: #602e34;
+  --oa-notification: #ff8386;
+
+  --oa-violet: #d4beff;
+  --oa-violet-bg: #392e57;
+  --oa-cyan: #8de5ff;
+  --oa-cyan-bg: #153c4d;
+  --oa-rose: #ffb0c9;
+  --oa-rose-bg: #4b283e;
+  --oa-chart-track: #394d66;
+  --oa-chart-reserved: #ffbf66;
+
+  --oa-banner: #192f4f;
+  --oa-banner-shade: #183158dd;
+  --oa-banner-edge: #12294e85;
+  --oa-banner-title: #f1f6ff;
+  --oa-banner-text: #d8e7ff;
+  --oa-banner-divider: #486589;
+  --oa-sun: #ffdc8e;
+  --oa-sun-fill: #f1ae48;
+
+  --oa-inverse: #dce7fb;
+  --oa-on-inverse: #192944;
+  --oa-inverse-hover: #c2d2ee;
+  --oa-scrim: #030812b3;
+  --oa-panel-shadow: 0 2px 6px #03091829, 0 0 0 1px #b6d2ff12;
+  --oa-shadow: 0 2px 8px #03091440;
+  --oa-dialog-shadow: 0 20px 72px #02061080, 0 0 0 1px #bfd9ff26;
+}
+
+/* An uninitialized document uses the browser palette until the bootstrap runs. */
+:root:not([data-theme]) {
+  color-scheme: light dark;
+  background: Canvas;
+  color: CanvasText;
+}

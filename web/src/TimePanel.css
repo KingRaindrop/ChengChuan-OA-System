@@ -1,0 +1,239 @@
+.time-panel,
+.time-form,
+.time-card,
+.time-team {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.time-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.time-head,
+.time-card h2,
+.time-card h3,
+.time-action {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.time-head {
+  justify-content: space-between;
+}
+
+.time-card h2,
+.time-card h3,
+.time-note {
+  margin: 0;
+}
+
+.time-card h2 svg,
+.time-card h3 svg,
+.time-balances > div:first-child strong {
+  color: var(--oa-primary);
+}
+
+.time-card h3,
+.time-team,
+.time-lots,
+.time-periods {
+  font-size: 14px;
+}
+
+.time-note,
+.time-stamp,
+.time-metrics span,
+.time-task small {
+  color: var(--oa-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.time-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 16px;
+  background: var(--oa-subtle);
+  border-radius: 16px;
+}
+
+.time-metrics strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 25px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.time-ledgers { border-spacing: 0; border-radius: 16px; background: var(--oa-subtle); padding: 9px; font-size: 13px; }
+.time-ledgers th, .time-ledgers td { text-align: right; padding: 6px; font-variant-numeric: tabular-nums; }
+.time-ledgers th:first-child { text-align: left; }
+.time-ledgers thead th { color: var(--oa-secondary); font-weight: 400; }
+.time-ledgers tbody td:first-of-type { color: var(--oa-primary); font-weight: 650; }
+.time-ledgers tbody tr:last-child > * { border-top: 1px solid var(--oa-border); }
+
+.time-action {
+  justify-content: center;
+  min-height: 44px;
+}
+
+.time-team,
+.time-lots {
+  border-top: 1px solid var(--oa-border);
+  padding-top: 14px;
+}
+
+.time-lots summary {
+  color: var(--oa-primary);
+  cursor: pointer;
+}
+
+.time-lots .time-head,
+.time-lots .time-note {
+  margin-top: 10px;
+}
+
+.time-stamp {
+  font-size: 12px;
+}
+
+.time-form input[type=date] {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.time-periods {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.time-periods legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+
+.time-periods label {
+  position: relative;
+  cursor: pointer;
+}
+
+.time-periods input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.time-periods span {
+  display: block;
+  text-align: center;
+  padding: 9px 2px;
+  color: var(--oa-muted);
+  border: 1px solid var(--oa-control-border);
+  border-radius: 12px;
+}
+
+.time-periods small {
+  display: block;
+  font-size: 11px;
+  margin-top: 4px;
+}
+
+.time-periods input:focus-visible + span {
+  outline: 2px solid var(--oa-focus);
+  outline-offset: 2px;
+}
+
+.time-periods input:checked + span {
+  background: var(--oa-selected);
+  color: var(--oa-primary);
+  font-weight: 600;
+  border-color: var(--oa-primary);
+}
+
+.time-state {
+  background: var(--oa-subtle);
+  color: var(--oa-secondary);
+  border-radius: 12px;
+  padding: 4px 9px;
+  font-size: 12px;
+}
+
+.time-state:is([data-state=ON], [data-state=APPROVED]) {
+  color: var(--oa-success);
+  background: var(--oa-success-bg);
+}
+
+.time-state:is([data-state=LEAVE], [data-state=PENDING]) {
+  color: var(--oa-warning);
+  background: var(--oa-warning-bg);
+}
+
+.time-warning {
+  color: var(--oa-danger);
+}
+
+.time-state[data-state=REJECTED] {
+  color: var(--oa-danger);
+  background: var(--oa-danger-bg);
+}
+
+.time-task {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  border: none;
+  border-radius: 0;
+  padding: 14px 0;
+  background: transparent;
+  color: var(--oa-text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.time-task + .time-task {
+  border-top: 1px solid var(--oa-border);
+}
+
+.time-task:hover strong {
+  color: var(--oa-primary);
+}
+
+.time-task small {
+  display: block;
+  margin-top: 3px;
+}
+
+@media (max-width: 890px) {
+  .time-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 480px) {
+  .time-panel .time-card { padding: 16px; }
+  .time-metrics { padding: 12px; }
+  .time-ledgers { padding: 6px; font-size: 12px; overflow-wrap: anywhere; }
+  .time-ledgers th, .time-ledgers td { padding: 5px 3px; }
+  .time-periods { grid-template-columns: 1fr; }
+  .time-periods span { display: flex; align-items: center; justify-content: space-between; padding: 12px; }
+  .time-periods small { margin: 0; }
+  .time-task { gap: 6px; }
+  .time-task .time-state { max-width: 96px; }
+}

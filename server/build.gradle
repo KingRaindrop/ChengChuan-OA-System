@@ -1,0 +1,27 @@
+plugins {
+    id 'application'
+}
+repositories { mavenCentral() }
+dependencies {
+    implementation platform('org.springframework.boot:spring-boot-dependencies:3.5.16')
+    implementation 'org.springframework.boot:spring-boot-starter-web'
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    runtimeOnly 'com.h2database:h2'
+    runtimeOnly 'org.postgresql:postgresql'
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+    options.compilerArgs += '-parameters'
+}
+application { mainClass = 'com.group.oa.OaApplication' }
+processResources { from('../web/dist') { into 'static' } }
+test {
+    useJUnitPlatform()
+    testLogging { events "failed"; exceptionFormat = 'full' }
+}
+tasks.register('resolveDependencies') {
+    doLast { configurations.testRuntimeClasspath.resolve() }
+}

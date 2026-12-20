@@ -1,0 +1,11 @@
+.seal-audit{width:min(780px,92vw);margin:clamp(16px,6vh,80px) auto 40px}
+.seal-audit>.between{flex-wrap:wrap}
+.seal-audit .panel{padding:clamp(18px,4vw,36px)}
+.seal-audit h1{font-size:clamp(20px,4vw,26px)}
+.seal-audit .sa-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:18px}
+.seal-audit .field{min-width:0}
+.seal-audit .sa-checked{background:var(--oa-success-bg);color:var(--oa-success);padding:15px;border-radius:16px}
+.seal-audit .sa-checked code{display:block;overflow-wrap:anywhere;font-size:12px;margin-top:6px}
+.seal-audit>label{align-self:start;max-width:100%}
+.task-glyph.SEAL{background:var(--oa-danger-bg);color:var(--oa-danger)}
+.modal-body .seal-paper{overflow-wrap:anywhere}

@@ -1,0 +1,62 @@
+
+.ot-root,.ot-facts,.ot-detail,.ot-reason{min-width:0;overflow-wrap:anywhere}
+.ot-root small,.ot-facts small{font-size:12px;color:var(--oa-muted);font-weight:400}
+.ot-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.ot-overview>div{display:grid;align-content:start;gap:5px;min-width:0}
+.ot-overview>div+div{border-left:1px solid var(--oa-border);padding-left:20px}
+.ot-overview span,.ot-root .section-title{display:flex;gap:8px;align-items:center}
+.ot-overview span{color:var(--oa-muted);font-size:13px}
+.ot-overview strong{font-size:20px;font-variant-numeric:tabular-nums}
+.ot-overview progress{accent-color:var(--oa-primary);height:10px;width:100%}
+@media (forced-colors:none){
+  .ot-overview progress{appearance:none;background:var(--oa-chart-track);border:0;border-radius:8px;overflow:hidden}
+  .ot-overview progress::-webkit-progress-bar{background:var(--oa-chart-track)}
+  .ot-overview progress::-webkit-progress-value{background:var(--oa-primary)}
+  .ot-overview progress::-moz-progress-bar{background:var(--oa-primary)}
+}
+.ot-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.16fr);align-items:start;gap:18px}
+.ot-modes{display:flex;flex-wrap:wrap;border-radius:12px;padding:4px;gap:4px;background:var(--oa-subtle)}
+.ot-modes button{flex:1 0 auto;border-radius:9px;min-height:36px;padding:6px 10px;color:var(--oa-secondary)}
+.ot-modes button:enabled:hover{color:var(--oa-primary)}
+.ot-modes button[aria-pressed=true]{background:var(--oa-surface);color:var(--oa-primary);font-weight:600;box-shadow:var(--oa-shadow)}
+.ot-form input,.ot-form textarea,.ot-form select{width:100%;box-sizing:border-box}
+.ot-form input[readonly]{color:var(--oa-muted);background-color:var(--oa-subtle)}
+.ot-dates{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+.ot-members{margin:0;border:1px solid var(--oa-border);border-radius:12px;min-width:0;display:flex;flex-wrap:wrap;gap:12px}
+.ot-members label{display:flex;align-items:center;gap:5px}
+.ot-members input{width:16px;height:16px}
+.ot-note,.ot-alerts{display:grid;gap:6px;border-radius:12px;background:var(--oa-selected);color:var(--oa-secondary);font-size:13px;padding:12px 15px;line-height:1.7}
+.ot-alerts,.ot-flags span{color:var(--oa-warning);background:var(--oa-warning-bg)}
+.ot-line{display:flex;align-items:center;justify-content:space-between;gap:7px 12px;flex-wrap:wrap}
+.ot-rows{max-height:255px;overflow:auto;padding:4px}
+.ot-rows button{width:100%;text-align:left;padding:11px 12px;border-radius:12px}
+.ot-rows button:hover{background:var(--oa-hover)}
+.ot-rows button[aria-pressed=true]{background:var(--oa-selected);color:var(--oa-primary)}
+.ot-rows button:focus-visible{outline-offset:-3px}
+.ot-rows button>span:first-child{flex:1 1 175px;min-width:0}
+.ot-rows strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ot-status,.ot-flags span{border-radius:12px;padding:3px 9px;font-size:12px}
+.ot-status{color:var(--oa-primary);background:var(--oa-selected)}
+.ot-status:is([data-state=READY],[data-state=COMP],[data-state=PAY]){color:var(--oa-success);background:var(--oa-success-bg)}
+.ot-status[data-state=REVIEW]{color:var(--oa-warning);background:var(--oa-warning-bg)}
+.ot-status:is([data-state=VOID],[data-state=WITHDRAWN]){background:var(--oa-subtle);color:var(--oa-secondary)}
+.ot-status[data-state=REJECTED]{background:var(--oa-danger-bg);color:var(--oa-danger)}
+.ot-detail{border-top:1px solid var(--oa-border);padding-top:16px}
+.ot-reason{white-space:pre-wrap}
+.ot-facts{display:grid;gap:10px}
+.ot-hours{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 14px;gap:10px;border-radius:12px;background:var(--oa-subtle)}
+.ot-hours span{display:grid;gap:4px;color:var(--oa-muted);font-size:13px}
+.ot-hours b{color:var(--oa-text);font-size:16px}
+.ot-flags{display:flex;flex-wrap:wrap;gap:6px}
+.ot-part{font-variant-numeric:tabular-nums;font-size:13px;color:var(--oa-secondary)}
+@media(max-width:920px){
+  .ot-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:640px){
+  .ot-overview{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .ot-overview strong{font-size:17px}
+  .ot-overview>div+div{padding-left:12px}
+  .ot-overview>div:last-child{grid-column:1/-1;display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:12px 0 0;border-left:0;border-top:1px solid var(--oa-border)}
+  .ot-overview>div:last-child>:last-child{margin-left:auto}
+  .ot-root .actions button{padding-inline:13px}
+}

@@ -1,0 +1,111 @@
+/* The paper has its own palette even inside a dark dialog or a high-contrast shell. */
+.doc-paper {
+  --doc-carrier: var(--oa-paper);
+  --doc-mark-ink: var(--oa-paper-muted);
+  color-scheme: only light;
+  forced-color-adjust: none;
+  isolation: isolate;
+  background: var(--doc-carrier);
+  color: var(--oa-ink);
+  overflow-wrap: anywhere;
+}
+.doc-paper.cl-document {
+  margin-top: 14px;
+  border: 1px solid var(--oa-paper-line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.doc-paper:is(.cl-document, .seal-document) > p {
+  background: var(--oa-paper);
+  color: var(--oa-ink);
+  white-space: pre-wrap;
+  overflow-y: auto;
+  min-height: 106px;
+  max-height: min(40vh, 320px);
+  padding: 16px;
+  outline-offset: -4px;
+}
+.doc-paper > p:focus-visible {
+  outline: 2px solid var(--oa-ink);
+}
+.doc-paper, .doc-paper *, .doc-trace {
+  transition: none;
+}
+
+/* Keep both marks in reserved margins. The paper and the surrounding UI can
+   have opposite luminance. Older browsers use each surface's paired token. */
+.doc-paper .doc-mark {
+  display: block;
+  margin: 0 16px;
+  padding: 9px 0;
+  border-top: 1px dashed var(--oa-paper-line);
+  font-weight: 600;
+  user-select: none;
+  pointer-events: none;
+}
+:is(.seal-paper, .cl-reader) .doc-trace {
+  --doc-carrier: var(--oa-surface);
+  --doc-mark-ink: var(--oa-muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding-block: 10px;
+}
+.doc-trace span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.doc-paper .doc-mark, :is(.seal-paper, .cl-reader) .doc-trace {
+  background-color: var(--doc-carrier);
+  color: var(--doc-mark-ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+@supports (color: contrast-color(currentColor)) {
+  .doc-paper .doc-mark, :is(.seal-paper, .cl-reader) .doc-trace {
+    color: color-mix(in srgb, contrast-color(var(--doc-carrier)) 72%, var(--doc-carrier));
+  }
+}
+
+/* Only comparison copies carry annotations. Keep the verified text untouched. */
+.seal-diff {
+  background: var(--oa-surface);
+  border-left-color: var(--oa-danger);
+}
+.seal-diff > strong {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--oa-danger);
+  margin-bottom: 8px;
+}
+.seal-diff > p {
+  position: relative;
+  color: var(--oa-text);
+  white-space: break-spaces;
+  outline-offset: 1px;
+}
+.seal-diff > p:focus-visible { outline: 2px solid var(--oa-primary); }
+.seal-diff > p mark {
+  background: var(--oa-danger-bg);
+  color: var(--oa-danger);
+  border-bottom: 2px solid currentColor;
+  font-weight: 700;
+}
+
+.cl-root .cl-plain {
+  color: var(--oa-text);
+  unicode-bidi: plaintext;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+@media (forced-colors: active) {
+  .seal-diff > p mark { outline: 2px solid MarkText; }
+}
