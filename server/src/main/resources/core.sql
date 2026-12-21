@@ -18,6 +18,13 @@ CREATE TABLE IF NOT EXISTS oa_assignment(
     manager_id varchar(96) REFERENCES oa_assignment(id),
     active boolean NOT NULL DEFAULT TRUE
 );
+CREATE TABLE IF NOT EXISTS oa_demo_assignment(
+    assignment_id VARCHAR(96) PRIMARY KEY,
+    person_id VARCHAR(96) NOT NULL,
+    emp_no VARCHAR(96) NOT NULL,
+    role_code VARCHAR(96) NOT NULL,
+    listed BOOLEAN NOT NULL DEFAULT FALSE
+);
 CREATE TABLE IF NOT EXISTS oa_session(
     token_digest CHAR(64) PRIMARY KEY,
     assignment_id VARCHAR(96) NOT NULL REFERENCES oa_assignment(id),
@@ -25,6 +32,9 @@ CREATE TABLE IF NOT EXISTS oa_session(
     emp_no VARCHAR(96) NOT NULL,
     expires_at TIMESTAMP WITH TIME ZONE NOT NULL
 );
+-- Old sessions lack the scope snapshot and must authenticate again.
+ALTER TABLE oa_session ADD COLUMN IF NOT EXISTS scope_digest CHAR(64);
+CREATE INDEX IF NOT EXISTS oa_session_person_expiry ON oa_session(person_id, expires_at);
 CREATE TABLE IF NOT EXISTS oa_command(
     assignment_id VARCHAR(96) NOT NULL,
     emp_no VARCHAR(96) NOT NULL,
@@ -34,6 +44,7 @@ CREATE TABLE IF NOT EXISTS oa_command(
     created_at TIMESTAMP WITH TIME ZONE NOT NULL,
     PRIMARY KEY (assignment_id, emp_no, retry_key)
 );
+ALTER TABLE oa_command ADD COLUMN IF NOT EXISTS scope_digest CHAR(64);
 CREATE TABLE IF NOT EXISTS oa_audit(
     event_id VARCHAR(64) PRIMARY KEY,
     request_id VARCHAR(64) NOT NULL,

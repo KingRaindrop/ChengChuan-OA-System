@@ -159,14 +159,14 @@ public class OvertimeService {
         }
         return worker;
     }
-    private Scope reviewScope(Actor a, Staff staff) {
+    private Optional<Scope> reviewScope(Actor a, Staff staff) {
         Scope scope = staff.depts.get(a.deptId());
         if (!"HR".equals(a.role()) || scope == null || db.queryForObject("""
             SELECT COUNT(*) FROM ot_reviewer WHERE assignment_id=? AND person_id=? AND emp_no=?
                 AND dept_id=? AND entity_id=? AND branch_id=?
             """, Integer.class, a.assignmentId(), a.personId(), a.empNo(), a.deptId(),
-            scope.entity, scope.branch) != 1) throw forbidden();
-        return scope;
+            scope.entity, scope.branch) != 1) return Optional.empty();
+        return Optional.of(scope);
     }
     private static boolean independent(Actor a, Request r) {
         String p = a.personId();
@@ -397,7 +397,7 @@ public class OvertimeService {
     }
 
     private void review(Actor a, Request r, Staff staff, JsonNode body) {
-        if (!reviewScope(a, staff).equals(r.route.scope) || !independent(a, r)) throw forbidden();
+        if (reviewScope(a, staff).filter(r.route.scope::equals).isEmpty() || !independent(a, r)) throw forbidden();
         if (!"REVIEW".equals(r.stage)) throw forbidden();
         String decision = Inputs.text(body, "decision", 8);
         String reason = Inputs.text(body, "reason", 500);
@@ -458,7 +458,10 @@ public class OvertimeService {
         boolean hr = "HR".equals(a.role());
         List<Request> rows;
         if (hr) {
-            Scope access = reviewScope(a, staff);
+            // Revoking overtime review must not disable unrelated HR duties.
+            Optional<Scope> scope = reviewScope(a, staff);
+            if (scope.isEmpty()) return List.of();
+            Scope access = scope.get();
             rows = db.query("""
                 SELECT * FROM ot_request WHERE entity_id=? AND branch_id=? AND stage='REVIEW'
                 ORDER BY end_at,id
@@ -521,7 +524,7 @@ public class OvertimeService {
         result.put("canApply", apply);
         result.put("members", members);
         result.put("sources", apply ? ledger.sources(a) : List.of());
-        result.put("monthMinutes", hr ? 0 : rules.monthMinutes(a.personId()));
+        result.put("monthMinutes", monthCap > 0 ? rules.monthMinutes(a.personId(), zone) : 0);
         result.put("monthCap", monthCap);
         result.put("compMinutes", hr ? 0 : ledger.compMinutes(a.personId()));
         result.put("records", records(a, staff, zone, tasks));

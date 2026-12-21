@@ -22,6 +22,8 @@
 
 ## 已接通的本地动作
 
+资产库存由 `people_asset_site` 按法人、分部和部门映射到一个或多个站点。04 首次启动为 A、B 样例部门补齐站点，重启不重新授予已撤销的映射。无映射时仍可进入工作台、查看和归还本人本岗已领设备，无法读取库存、领用或调拨。跨岗调拨要求目标任职和地点明确，多个候选不能自动代选。
+
 | 领域 | 命令与输入 | 校验 |
 | --- | --- | --- |
 | 资产与人员 | people.card、claim、issue、transfer、move、repair、returnAsset、accept，均以同一前缀调用。个人评分使用 people.score 的 id 和 score。HR 使用 people.archive、people.freeze 和 people.clear | FA-001 在林知远名下。冻结要求核对工号 SH01351，停用两岗并删除两岗会话。两侧评分与设备归还分别核验，常规交接不触发支付 |

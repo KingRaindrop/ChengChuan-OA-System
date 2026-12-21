@@ -1,4 +1,4 @@
-# 本地试点接口约定 · 03
+# 本地试点接口约定 · 05
 
 本地服务绑定 `127.0.0.1`，所有数据均为合成样例。前后端同源，使用 JSON、camelCase 字段和大写枚举。时间戳采用 ISO 8601 UTC，试点业务日格式为 YYYY-MM-DD，时区为 Asia/Shanghai。金额用整数分，时长用整数分钟。设计基线见[架构规划](../plan.md)。
 
@@ -10,6 +10,10 @@
 | `POST /api/v1/session/switch` | 验证新旧席位同人、任职有效，作废旧会话 | 为新任职签发新会话 |
 | `GET /api/v1/workspace` | 按会话重新解析人员和任职，使用可重复读事务组合视图 | 普通席位返回 `actor, seats, tasks, time, finance, collab, calendar, seal, overtime, overtimeAlerts, governance, serverTime, demoActors`。内审席独立返回 `actor, auditSeals, serverTime, demoActors` |
 | `POST /api/v1/seal/evidence` | 仅独立内审席可访问，按法人分部核对完整链后再筛选 | 本地事件 JSON，不含文档正文。每次导出单独记录 |
+| `GET /api/v1/support/monitor` | 每次校验专用队列和当前值班授权，成功访问也写审计 | `windowMinutes, generatedAt, total, alerts, groups, reports`。最近 15 分钟按模块、状态、错误码分组。另列本法人分部最近 50 条报障 |
+| `GET /api/v1/support/mine` | 按当前任职与权限范围摘要查询 | 仅返回本人的诊断工单 `tickets[{id,state,createdAt}]`，未验收优先，最多 50 条 |
+| `POST /api/v1/actions/collab.report` | 当前任职提交 24 小时内的服务端请求编号，或带固定症状枚举的本机编号 | `result.id` 为个人 SR 号。须携带命令幂等键，报障重试不重执原业务 |
+| `POST /api/v1/actions/support.confirm` | 仅接受 `{"id":"SR-…"}`，复核诊断归属与主单状态 | 本人验收已恢复的诊断工单。独立职能席可使用，不授予普通协作权限 |
 | `POST /api/v1/actions/{action}` | 校验请求键、锁定有效会话和当前身份、执行模块命令并记账 | 成功返回 `ok, requestId, replayed, result`，result 只含业务 ID。成功后前端重新读取工作区 |
 
 `LocalBoundary` 负责主机、来源和安全响应头。`ApiController` 处理传输层和业务错误。`WorkspaceService` 统一执行会话校验、命令幂等、事务审计和事件登记。`Directory` 返回权威任职，前端提供的身份、部门和额度不能覆盖服务端判定。
@@ -23,6 +27,10 @@
 | seal.* | SealRegistry、SealService、SealJournal、SealPermit、SealLoanMonitor 和 seal*.sql | SealPanel、Tasks、SealAudit | 当前台账、受控用印工作流、一次性许可及脱敏审计 |
 
 ## 合成身份及权限
+
+应用只接受来自 `127.0.0.1` 的本地请求，服务启动时校验绑定地址。Host 限本机，存在 Origin 时须与本机 HTTP 地址匹配。带 Forwarded、X-Forwarded-* 或 X-Real-IP 的请求直接拒绝。试点不支持反向代理部署。
+
+`oa_demo_assignment` 将演示权限绑定到任职、自然人、工号和角色。只有启用且显式列出的样例出现在演示菜单，新增目录记录不会自动获得访问权限。本人切岗还要检查目标任职的演示资格。千人测试的额外授权仅存在于临时库，菜单不展示这些模拟身份。
 
 | 工号与自然人 | 任职 ID | 可验证的关系 |
 | --- | --- | --- |
@@ -46,11 +54,15 @@
 
 ## 会话、幂等与失败处理
 
+- 登录和切岗只接受单个 `assignmentId` 字段，重复键、额外字段和尾随 JSON 均返回 400。会话发放时记录人员、工号、任职、部门、角色、直属上级、分部及法人范围摘要。读取工作台、执行动作和内审导出前都要复验。范围不符、任职失效或缺少旧版摘要返回 401，未经授权的新登录或切岗返回 403。
+- `oa_command` 独立保存提交时的范围摘要。范围变化或旧回执缺少摘要时，原键保持占用并返回 409 KEY_CONFLICT，既不重复记账也不返回旧结果。升级时先核对未确认单据。成功状态码缺少完整回执时，页面将结果视为未知，保留原键供同页原参数重试。
+- 会话到期时清除工作台和搜索状态。已离开页面的预览结果、过时的刷新和上一次身份的内审下载不再覆盖当前页面。
+
 - 登录接口 `POST /api/v1/demo/session` 与任职切换接口 `POST /api/v1/session/switch` 均提交 `{"assignmentId":"a1"}`，返回 `token, expiresAt, requestId`。后者要求新旧任职归同人。工作区请求通过 `Authorization: Bearer <token>` 传递会话。四小时后到期，同会话换席立即撤旧令牌。试点允许本机切换任意样例用户，禁止作为生产身份验证。
 - 业务命令的 `Idempotency-Key` 为 12–96 位字母、数字、下划线或连字符。相同工号与任职下保持同一动作名和 JSON 字段顺序重试，重放时 `replayed=true`，同键异参返回 409 KEY_CONFLICT。不确定的同页请求由前端保留原键，刷新浏览器不保留重试键，先核对已有单据。业务防重仍须独立执行。
 - `own` 由服务端按申请人归属产生。它和 `canDecide`、`canWithdraw` 分别驱动三类审批列表与可用动作，已办结的个人单据也会显示。财务按任职隔离，休假按自然人共享自己的时间记录。日程只拼接本人已批准的休假，个人事项按任职区分。
 - 工作台用同一只读快照返回用户有权操作的业务模块，TypeScript 以工作台快照区分普通、HR、财务法务和内审视图。写成功后刷新，平时每 30 秒或页面重新可见时复查。处理中的旧请求由序号丢弃。成功的业务命令事务同时提交业务、最小回执、审计和待发事件。业务授权拒绝另记审计，重试不重复发事件。待发事件只关联审计 ID，未接外部代理。使用者提交的正文、金额、票号均不进入通用审计。
-- 演示错误使用 `{code, requestId}`，边界拒绝、容器和连接错误可能没有 JSON。页面遇到未知结果会提示刷新核查。业务动作对照 [考勤](time.md)、[日程](schedule.md)、[费用与采购](finance.md)、[通信与工单](collab.md)、[印控](seal.md)。
+- 接口错误仅返回 `{code, requestId}`，服务端签发的请求号与 `X-Request-Id` 一致。断连、网关异常和回执缺失时使用独立本机编号，提示先核查结果。详见[异常与工单约定](pilot-05.md)。业务动作对照 [考勤](time.md)、[日程](schedule.md)、[费用与采购](finance.md)、[通信与工单](collab.md)、[印控](seal.md)。
 
 ## 加班和集团服务
 

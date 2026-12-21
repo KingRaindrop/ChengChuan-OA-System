@@ -22,6 +22,7 @@ class PeopleGovernanceTest {
     @Autowired Directory directory;
     @Autowired CollabService collab;
     @Autowired WorkspaceService workspace;
+    @Autowired PilotData pilotData;
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate db;
 
@@ -48,6 +49,92 @@ class PeopleGovernanceTest {
     }
     private void freeze() {
         act("hr","freeze",Map.of("id","EXIT-P1","empNo","SH01351"));
+    }
+
+    @Test
+    void departmentWithoutAssetSiteCanOpenWorkspaceButCannotClaimStock() {
+        db.update("INSERT INTO oa_dept VALUES ('C','新增部门','sh','e1')");
+        db.update("INSERT INTO fin_budget(dept_id,limit_cents) VALUES ('C',100000)");
+        db.update("UPDATE oa_assignment SET dept_id='C' WHERE id='a2'");
+        var home = workspace.view(session("a2"));
+        assertEquals("C", ((Actor)home.get("actor")).deptId());
+        assertNotNull(home.get("time"));
+        assertNotNull(home.get("finance"));
+        assertTrue(view("a2").isEmpty());
+        assertEquals("BLOCKED",entry("dir","SITE-MISSING-C").orElseThrow().state());
+        expect("FORBIDDEN", () -> act("a2","claim","FA-002"));
+        expect("FORBIDDEN", () -> act("a2","claim","FA-004"));
+        assertEquals("STOCK",state("FA-002"));
+    }
+
+    @Test
+    void inventoryRequiresAnExplicitGrantForThisEntityBranchAndDepartment() {
+        db.update("INSERT INTO oa_dept VALUES ('C','新增部门','sh','e1')");
+        db.update("UPDATE oa_assignment SET dept_id='C' WHERE id='a2'");
+        db.update("""
+            INSERT INTO people_asset_site(entity_id,branch_id,dept_id,site)
+            VALUES ('e2','sh','C','SH-A03'), ('e1','other','C','SH-B08')
+            """);
+        assertTrue(view("a2").isEmpty());
+        expect("FORBIDDEN", () -> act("a2","claim","FA-002"));
+        db.update("INSERT INTO people_asset_site VALUES ('e1','sh','C','SH-A03')");
+        assertTrue(entry("dir","SITE-MISSING-C").isEmpty());
+        assertTrue(entry("a2","FA-002").isPresent());
+        assertTrue(entry("a2","FA-004").isEmpty());
+        db.update("INSERT INTO people_asset_site VALUES ('e1','sh','C','SH-B08')");
+        assertTrue(entry("a2","FA-004").isPresent());
+        assertTrue(entry("a2","FA-001").isEmpty());
+        act("a2","claim","FA-004");
+        db.update("DELETE FROM people_asset_site WHERE dept_id='C' AND branch_id='sh' AND site='SH-B08'");
+        expect("FORBIDDEN", () -> act("dir","issue","FA-004"));
+        assertEquals("REQUESTED",state("FA-004"));
+        act("dir","decline","FA-004");
+        assertTrue(entry("a2","FA-004").isEmpty());
+    }
+
+    @Test
+    void removingTheSiteHidesStockButKeepsOnlyTheCorrectSeatsCustodyAndReturn() {
+        db.update("DELETE FROM people_asset_site WHERE dept_id='A'");
+        var held = entry("a1","FA-001").orElseThrow();
+        assertEquals(List.of("people.returnAsset"),held.actions().stream().map(GovEntry.Action::code).toList());
+        assertTrue(entry("a1","FA-002").isEmpty());
+        assertTrue(entry("b1","FA-001").isEmpty());
+        expect("FORBIDDEN", () -> act("a1","claim","FA-002"));
+        expect("FORBIDDEN", () -> act("a1","transfer","FA-001"));
+        expect("FORBIDDEN", () -> act("a1","repair","FA-001"));
+        act("a1","returnAsset","FA-001");
+        act("dir","accept","FA-001");
+        assertEquals("STOCK",state("FA-001"));
+        assertTrue(view("a1").isEmpty());
+    }
+
+    @Test
+    void transferNeedsOneEligibleDestinationAndRechecksItAtHandover() {
+        db.update("INSERT INTO oa_dept VALUES ('C','新增部门','sh','e1')");
+        db.update("UPDATE oa_assignment SET dept_id='C' WHERE id='b1'");
+        expect("FORBIDDEN", () -> act("a1","transfer","FA-001"));
+        db.update("INSERT INTO people_asset_site VALUES ('e1','sh','C','SH-B08')");
+        act("a1","transfer","FA-001");
+        db.update("INSERT INTO people_asset_site VALUES ('e1','sh','C','SH-A03')");
+        expect("FORBIDDEN", () -> act("dir","move","FA-001"));
+        assertEquals("MOVING",state("FA-001"));
+        db.update("DELETE FROM people_asset_site WHERE dept_id='C' AND site='SH-A03'");
+        act("dir","move","FA-001");
+        assertTrue(entry("a1","FA-001").isEmpty());
+        assertTrue(entry("b1","FA-001").orElseThrow().detail().contains("SH-B08"));
+    }
+
+    @Test
+    void existingPilotGetsLegacyAssetSitesOnlyOnFirstUpgrade() {
+        db.update("DELETE FROM people_asset_site");
+        db.update("DELETE FROM oa_seed WHERE revision='asset-sites-01'");
+        pilotData.run(null);
+        assertTrue(entry("a2","FA-002").isPresent());
+        assertTrue(entry("b2","FA-004").isPresent());
+        db.update("DELETE FROM people_asset_site WHERE dept_id='B'");
+        pilotData.run(null);
+        assertTrue(view("b2").isEmpty());
+        assertEquals("HELD",state("FA-001"));
     }
 
     @Test

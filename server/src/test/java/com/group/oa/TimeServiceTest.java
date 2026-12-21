@@ -172,6 +172,25 @@ class TimeServiceTest {
     }
 
     @Test
+    void twoHalfDayApprovalsCannotCoverAnExistingMiddayPunchAcrossSeats() {
+        LocalDate day = today();
+        String am = submit("a1", day, "AM");
+        String pm = submit("b1", day, "PM");
+        vote("ma", am, "APPROVE");
+        vote("mb", am, "APPROVE");
+        vote("ma", pm, "APPROVE");
+        ZoneId zone = ZoneId.of("Asia/Shanghai");
+        var noon = new TimeService(db, directory, Clock.fixed(day.atTime(12, 30).atZone(zone).toInstant(), zone));
+        noon.command(directory.require("a1"), "time.punch", json.valueToTree(Map.of("direction", "IN")));
+        expect("TIME_HAS_PUNCH", () -> vote("mb", pm, "APPROVE"));
+        assertEquals("1/2", task("b1", pm).orElseThrow().progress());
+        assertEquals(180, view("a1").path("usedMinutes").asInt());
+        vote("b1", pm, "WITHDRAW");
+        expect("TIME_HAS_PUNCH", () -> submit("b1", day, "PM"));
+        assertEquals("ON", ((Map<?, ?>) noon.view(directory.require("b1")).get("today")).get("status"));
+    }
+
+    @Test
     void staleManagerOrLostSecondSeatCannotBypassCountersignature() {
         String id = submit("a1", today().plusDays(7), "AM");
         vote("ma", id, "APPROVE");

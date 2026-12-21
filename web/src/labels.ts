@@ -4,6 +4,25 @@ import { tr } from './shared'
 export const translator = (l:Locale)=>(a:string,b:string,c:string)=>tr(l,a,b,c)
 export const languages: Record<Locale,string> = {'zh-CN':'简体中文','zh-TW':'繁體中文（台灣）','zh-HK':'繁體中文（香港）','en-US':'English'}
 const errors:Record<string,[string,string,string]>={
+  KEY_REQUIRED:['操作编号缺失或无效，请刷新后重试。','操作編號遺失或無效，請重新整理後再試。','Missing or invalid operation ID. Refresh and try again.'],
+  UNKNOWN_ACTION:['未找到此操作，请刷新工作台。','找不到此操作，請重新整理工作臺。','Operation not found. Refresh the workspace.'],
+  NOT_FOUND:['未找到此页面或记录，请检查入口。','找不到此頁面或紀錄，請檢查入口。','Page or record not found. Check the link.'],
+  METHOD_NOT_ALLOWED:['此操作方式不可用，请从工作台重新进入。','此操作方式無法使用，請從工作臺重新進入。','Unsupported operation. Reopen it from the workspace.'],
+  NOT_ACCEPTABLE:['无法提供所需格式，请刷新后重试。','無法提供所需格式，請重新整理後再試。','Response format unavailable. Refresh and try again.'],
+  REQUEST_TIMEOUT:['等待响应超时，请先刷新核对操作结果。','等待回應逾時，請先重新整理核對結果。','Request timed out. Refresh and check the result first.'],
+  PAYLOAD_TOO_LARGE:['提交内容过大，请缩减后重试。','提交內容過大，請縮減後再試。','Request too large. Reduce its size and try again.'],
+  UNSUPPORTED_MEDIA_TYPE:['不支持此内容格式，请检查后重试。','不支援此內容格式，請檢查後再試。','Unsupported content format. Check and try again.'],
+  RATE_LIMITED:['操作过于频繁，请稍后再试。','操作過於頻繁，請稍後再試。','Too many requests. Try again in a moment.'],
+  INTERNAL_ERROR:['服务处理异常，请先刷新核对结果，再联系 IT。','服務處理異常，請先重新整理核對結果，再聯絡 IT。','Server error. Refresh to check the result, then contact IT.'],
+  BAD_GATEWAY:['网关未收到有效响应，请稍后核对结果。','閘道未收到有效回應，請稍後核對結果。','Invalid gateway response. Check the result shortly.'],
+  UNAVAILABLE:['服务暂不可用，请稍后刷新核对。','服務暫時無法使用，請稍後重新整理核對。','Service unavailable. Refresh and check again shortly.'],
+  GATEWAY_TIMEOUT:['网关等待超时，请先刷新核对结果。','閘道等待逾時，請先重新整理核對結果。','Gateway timed out. Refresh to check the result first.'],
+  NETWORK_ERROR:['网络连接中断，请检查内网或 VPN 连接后刷新核对。','網路連線中斷，請檢查內網或 VPN 連線後重新整理。','Connection lost. Check the intranet or VPN and refresh.'],
+  INCOMPLETE_RESPONSE:['未收到完整回执，请先刷新核对，避免重复提交。','未收到完整回執，請先重新整理核對，避免重複提交。','Incomplete response. Refresh to check the result before submitting again.'],
+  CLIENT_ERROR:['页面操作出现异常，请先刷新核对结果。','頁面操作發生異常，請先重新整理核對結果。','A page operation failed. Refresh to check the result.'],
+  RENDER_ERROR:['此视图无法显示。请重新进入工作台，未提交的内容可能丢失。','無法顯示此檢視。請重新進入工作臺，未提交的內容可能遺失。','Reopen the workspace. Unsaved changes may be lost.'],
+  REPORT_UNAVAILABLE:['当前任职无法关联此编号，或编号已过期。请向 IT 提供编号。','目前任職無法關聯此編號，或編號已過期。請向 IT 提供編號。','ID expired or unavailable for this assignment. Give the ID to IT.'],
+  SUPPORT_UNAVAILABLE:['IT 值班队列暂不可用，请保留编号，稍后重试。','IT 值班佇列暫時無法使用，請保留編號，稍後再試。','IT queue unavailable. Keep the ID and try again later.'],
   SESSION_EXPIRED:['会话已过期，请重新进入。','工作階段已逾時，請重新進入。','Session expired. Sign in again.'],
   FORBIDDEN:['当前任职无权执行此操作。','目前任職無權執行此操作。','Access denied for this assignment.'],
   COMM_DENIED:['通信关系或转发来源未获授权。','通訊關係或轉寄來源未獲授權。','Recipient or forwarding not permitted.'],
@@ -47,7 +66,7 @@ const errors:Record<string,[string,string,string]>={
   CONFLICT:['数据已变化，请刷新。','資料已變更，請重新整理。','Data changed. Refresh first.'],
 }
 export function errorText(l:Locale,code:string) {
-  const s=errors[code]
+  const s=Object.hasOwn(errors,code)?errors[code]:undefined
   return s?tr(l,...s):tr(l,'暂时无法确认结果，请刷新核对。','暫時無法確認結果，請重新整理核對。','Unable to confirm the result. Refresh to verify.')
 }
 export function dept(l:Locale,d:string) {

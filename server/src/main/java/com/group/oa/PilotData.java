@@ -40,6 +40,8 @@ public class PilotData implements ApplicationRunner {
             seedSeals();
             seedOvertime();
             seedGovernance();
+            seedDemoAssignments();
+            seedSupport();
             return;
         }
         db.update("INSERT INTO oa_seed VALUES('pilot-01')");
@@ -61,9 +63,34 @@ public class PilotData implements ApplicationRunner {
         seedSeals();
         seedOvertime();
         seedGovernance();
+        seedDemoAssignments();
+        seedSupport();
+    }
+
+    private void seedSupport() {
+        if (db.queryForObject("SELECT count(*) FROM oa_seed WHERE revision='support-01'",Integer.class)!=0) return;
+        db.update("INSERT INTO oa_seed VALUES('support-01')");
+        db.update("INSERT INTO collab_route VALUES ('OA-SERVICE','DIAGNOSTIC','OA-IT','mb')");
+        db.update("INSERT INTO oa_support_duty VALUES ('mb','p3','SH01353','MANAGER','B','sh','e1')");
+    }
+
+    // Never infer demo access from the current directory, even during an upgrade.
+    private void seedDemoAssignments() {
+        if (db.queryForObject("SELECT count(*) FROM oa_seed WHERE revision='demo-01'", Integer.class)!=0) return;
+        db.update("INSERT INTO oa_seed VALUES('demo-01')");
+        db.update("""
+            INSERT INTO oa_demo_assignment(assignment_id,person_id,emp_no,role_code,listed) VALUES
+            ('a1','p1','SH01351','EMPLOYEE',TRUE), ('b1','p1','SH01351','EMPLOYEE',TRUE),
+            ('ma','p2','SH01352','MANAGER',TRUE), ('mb','p3','SH01353','MANAGER',TRUE),
+            ('dir','p4','SH01354','DIRECTOR',TRUE), ('a2','p5','SH01355','EMPLOYEE',TRUE),
+            ('b2','p6','SH01356','EMPLOYEE',TRUE), ('aud','p7','SH01357','AUDITOR',TRUE),
+            ('hr','p8','SH01358','HR',TRUE), ('finance','p9','SH01359','FINANCE',TRUE),
+            ('legal','p10','SH01360','LEGAL',TRUE)
+            """);
     }
 
     private void seedGovernance() {
+        PeopleAssets.seedSites(db);
         if (db.queryForObject("SELECT count(*) FROM oa_seed WHERE revision='governance-01'", Integer.class)!=0) return;
         db.update("INSERT INTO oa_seed VALUES('governance-01')");
         db.update("INSERT INTO oa_dept VALUES('FIN','财务会签','sh','e1'),('LAW','法务审修','sh','e1')");

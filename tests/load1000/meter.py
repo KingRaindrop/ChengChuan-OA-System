@@ -136,8 +136,19 @@ class Meter:
         valid=False
         code="NO_RESPONSE"
         rid=""
+        sent=None
         try:
+            if self.phase=="kill_inflight":
+                # Open every socket before the timed burst. Thread creation can otherwise
+                # take longer than the entire batch on a fast machine.
+                c.connect()
+                self.ready.wait(timeout=15)
             c.request("GET" if op=="view" else "POST","/api/v1/"+route,content,hdr)
+            if self.phase=="kill_inflight":
+                sent=clock()
+                with self.lock:
+                    self.sent+=1
+                    if self.sent>=self.trigger_count:self.trigger.set()
             r=c.getresponse()
             raw=r.read()
             end=clock()
@@ -174,6 +185,8 @@ class Meter:
         finally:
             with self.lock:self.live-=1
         fault=bool(self.phase=="kill_inflight" and status==0 and self.killtime and end>=self.killtime)
+        if fault and sent is not None and sent<=self.killtime:
+            with self.lock:self.interrupted_after_send+=1
         row=dict(round=self.r,phase=self.phase,seq=seq,pid=self.actor[seat],op=op,
             start=round(ts-self.zero,6),end=round(end-self.zero,6),ms=round((end-ts)*1000,3),
             wait_ms=round(max(0,ts-release)*1000,3),status=status,code=code,replay=replay,
@@ -185,6 +198,13 @@ class Meter:
         self.phase=label
         self.live=self.peak=0
         self.killtime=0
+        if crash:
+            if label!="kill_inflight" or len(jobs)>limit:
+                raise ValueError("An isolated crash batch needs one worker per request")
+            self.ready=threading.Barrier(len(jobs)+1)
+            self.trigger=threading.Event()
+            self.trigger_count=max(1,len(jobs)//2)
+            self.sent=self.interrupted_after_send=0
         start=clock()
         with ThreadPoolExecutor(min(len(jobs),limit)) as pool:
             # Time-based arrivals never wait for responses. For closed-loop work
@@ -196,13 +216,18 @@ class Meter:
                 return self.send(j,due,n)
             futs=[pool.submit(call,i,j,start+(i/rate if rate else 0)) for i,j in enumerate(jobs)]
             if crash:
-                deadline=clock()+4
-                while clock()<deadline and self.live<12 and not all(f.done() for f in futs):time.sleep(.0005)
+                self.ready.wait(timeout=15)
+                if not self.trigger.wait(timeout=5):
+                    raise RuntimeError("Crash test never reached the minimum sent requests")
                 self.killtime=clock()
                 self.meta["outage_start"]=round(self.killtime-self.zero,6)
                 self.meta["inflight_at_signal"]=self.live
+                self.meta["sent_at_signal"]=self.sent
                 self.host.stop(crash=True)
             out=[f.result() for f in futs]
+        if crash:
+            self.meta["interrupted_after_send"]=self.interrupted_after_send
+            self.check("sent_without_response_at_restart",self.interrupted_after_send>0)
         rows=[r for r,v in out]
         self.data.extend(rows)
         a=aggregate(rows)

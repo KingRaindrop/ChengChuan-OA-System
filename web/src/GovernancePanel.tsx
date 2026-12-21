@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react'
-import { Archive, BadgeCheck, Building2, CalendarCheck2, CarFront, ChartNoAxesCombined, CheckCheck, CircleCheckBig,
-  ClipboardList, FileSignature, KeyRound, LayoutGrid, Megaphone, RefreshCw, Search, ShieldCheck, Timer, X } from 'lucide-react'
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { Archive, BadgeCheck, Building2, CalendarCheck2, CarFront, ChartNoAxesCombined, CheckCheck,
+  ClipboardList, FileSignature, KeyRound, LayoutGrid, Megaphone, RefreshCw, Search, ShieldCheck, Timer } from 'lucide-react'
 import type { Locale, PanelProps } from './shared'
 import type { HrSnapshot, SpecialistSnapshot } from './api'
 import { dept, labels, languages, role, translator } from './labels'
@@ -142,12 +142,12 @@ export default function GovernancePanel({actor,data,locale,run,busy,initial,clea
 }
 
 type DeskProps=Pick<Props,'locale'|'busy'|'run'|'clear'> & {
-  data:SpecialistSnapshot|HrSnapshot;error:string;message:string
+  data:SpecialistSnapshot|HrSnapshot;error:ReactNode;message:ReactNode;support:ReactNode
   changeLocale:(locale:Locale)=>void;swap:(seat:string)=>void;refresh:()=>void
 }
 
 // Special seats receive a separate snapshot without employee communications, calendars or leave data.
-export function SpecialistDesk({data,locale,busy,run,changeLocale,clear,swap,refresh,error,message}:DeskProps){
+export function SpecialistDesk({data,locale,busy,run,changeLocale,clear,swap,refresh,error,message,support}:DeskProps){
   const {actor,demoActors}=data
   const t=translator(locale),l=labels(locale)
   const hr='overtime' in data?data:null
@@ -170,7 +170,7 @@ export function SpecialistDesk({data,locale,busy,run,changeLocale,clear,swap,ref
         <button className="icon-button" aria-label={l.refresh} title={l.refresh} onClick={refresh}><RefreshCw size={18}/></button>
       </div>
     </header>
-    {error&&<div className="alert" role="alert">{error}<button className="icon-button" aria-label={l.close} onClick={clear}><X size={17}/></button></div>}
+    {error}
     {hr&&hasServices?<div className="row">
       <button data-workspace="overtime" aria-pressed={!mode} className={!mode?'primary':'secondary'} onClick={()=>{clear();toggle(false)}}>
         <Timer size={17}/>{l.overtime} · {hr.overtime.records.length}</button>
@@ -180,6 +180,7 @@ export function SpecialistDesk({data,locale,busy,run,changeLocale,clear,swap,ref
     {hr&&!mode?<OvertimePanel data={hr.overtime} actor={actor} tasks={hr.tasks} locale={locale} busy={busy} run={run}
       alerts={hr.overtimeAlerts} openTask={()=>{}}/>:
       <GovernancePanel data={data.governance} actor={actor} locale={locale} run={run} busy={busy} clear={clear}/>}
-    {message&&<div className="snack" role="status"><CircleCheckBig size={19}/>{message}</div>}
+    {support}
+    {message}
   </main>
 }

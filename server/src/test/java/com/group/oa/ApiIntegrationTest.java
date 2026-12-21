@@ -4,8 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-/** Use committed HTTP transactions. Only the audit/outbox assertions access the database. */
+/** Use committed HTTP transactions, with direct DB changes only for fixtures and audit checks. */
 @SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:api_http_cases;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;LOCK_TIMEOUT=5000")
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 class ApiIntegrationTest {
@@ -102,6 +102,108 @@ class ApiIntegrationTest {
             .header("Host", HOST).header("Origin", "https://external.invalid"))
             .andExpect(status().isForbidden());
         assertEquals("SESSION_EXPIRED", request(get(BASE + "/workspace"), null, 401).path("code").asText());
+    }
+
+    @Test
+    void localPilotRejectsNonLoopbackPeersAndForwardedRequests() throws Exception {
+        var body = Map.of("assignmentId", "ma");
+        http.perform(write("/demo/session", body).header("Host", HOST)
+                .with(r -> { r.setRemoteAddr("192.0.2.10"); return r; }))
+            .andExpect(status().isForbidden());
+        for (String header : List.of("Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-IP")) {
+            http.perform(write("/demo/session", body).header("Host", HOST).header(header, "proxy.invalid"))
+                .andExpect(status().isForbidden());
+        }
+    }
+
+    @Test
+    void sessionRequestMustHaveExactlyOneUnambiguousSeat() throws Exception {
+        for (String message : List.of(
+                "{\"assignmentId\":\"ma\",\"assignmentId\":\"mb\"}",
+                "{\"assignmentId\":\"ma\"} {}",
+                "{\"assignmentId\":\"ma\",\"unused\":true}")) {
+            var result = request(post(BASE + "/demo/session").contentType(MediaType.APPLICATION_JSON)
+                .content(message), null, 400);
+            assertFalse(result.has("token"));
+        }
+    }
+
+    @Test
+    void ordinaryDirectoryEntriesAreNotDemoIdentities() throws Exception {
+        db.update("INSERT INTO oa_assignment VALUES('non-demo-seat','p1','B','EMPLOYEE','mb',TRUE)");
+        try {
+            String current = login("a1");
+            var home = workspace(current);
+            assertEquals(11, home.path("demoActors").size());
+            assertEquals(2, home.path("seats").size());
+            var extra = Map.of("assignmentId","non-demo-seat");
+            request(write("/demo/session",extra), null,403);
+            request(write("/session/switch",extra),current,403);
+            assertEquals("a1",workspace(current).at("/actor/assignmentId").asText());
+        } finally {
+            db.update("DELETE FROM oa_session WHERE assignment_id='non-demo-seat'");
+            db.update("DELETE FROM oa_assignment WHERE id='non-demo-seat'");
+        }
+    }
+
+    @Test
+    void reassignmentInvalidatesOldSessionBeforeWorkspaceOrCommand() throws Exception {
+        String old = login("a2");
+        String retry = key();
+        var preview = Map.of("id","guide-ma");
+        act(old,"collab.preview",retry,preview,200);
+        db.update("UPDATE oa_assignment SET dept_id='B',manager_id='mb' WHERE id='a2'");
+        try {
+            request(get(BASE + "/workspace"),old,401);
+            act(old, "time.punch", key(), Map.of("direction", "IN"), 401);
+            String current = login("a2");
+            assertEquals("B",workspace(current).at("/actor/deptId").asText());
+            assertEquals("KEY_CONFLICT",act(current,"collab.preview",retry,preview,409).path("code").asText());
+        } finally {
+            db.update("UPDATE oa_assignment SET dept_id='A',manager_id='ma' WHERE id='a2'");
+        }
+    }
+
+    @Test
+    void changedRoleOrDisabledGrantRejectsOldAndNewSessions() throws Exception {
+        String old = login("b2");
+        db.update("UPDATE oa_assignment SET role_code='MANAGER' WHERE id='b2'");
+        try {
+            request(get(BASE + "/workspace"),old,401);
+            request(write("/demo/session",Map.of("assignmentId","b2")),null,403);
+        } finally {
+            db.update("UPDATE oa_assignment SET role_code='EMPLOYEE' WHERE id='b2'");
+        }
+        String current = login("b2");
+        db.update("DELETE FROM oa_demo_assignment WHERE assignment_id='b2'");
+        try {
+            request(get(BASE + "/workspace"),current,401);
+            request(write("/demo/session",Map.of("assignmentId","b2")),null,403);
+        } finally {
+            db.update("INSERT INTO oa_demo_assignment VALUES('b2','p6','SH01356','EMPLOYEE',TRUE)");
+        }
+    }
+
+    @Test
+    void upgradeInvalidatesUnscopedSessionsAndKeepsOriginalKeysReserved() throws Exception {
+        String old = login("ma"), retry = key();
+        var preview = Map.of("id","guide-ma");
+        act(old,"collab.preview",retry,preview,200);
+        db.update("UPDATE oa_session SET scope_digest=NULL WHERE assignment_id='ma'");
+        db.update("UPDATE oa_command SET scope_digest=NULL WHERE retry_key=?",retry);
+        request(get(BASE + "/workspace"),old,401);
+        assertEquals("KEY_CONFLICT",act(login("ma"),"collab.preview",retry,preview,409).path("code").asText());
+    }
+
+    @Test
+    void nonLocalWebServerConfigurationFailsBeforeBinding() throws Exception {
+        var factory = org.mockito.Mockito.mock(org.springframework.boot.web.server.AbstractConfigurableWebServerFactory.class);
+        var guard = new OaApplication().localOnly();
+        assertThrows(IllegalStateException.class, () -> guard.customize(factory));
+        org.mockito.Mockito.when(factory.getAddress()).thenReturn(java.net.InetAddress.getByName("0.0.0.0"));
+        assertThrows(IllegalStateException.class, () -> guard.customize(factory));
+        org.mockito.Mockito.when(factory.getAddress()).thenReturn(java.net.InetAddress.getByName("127.0.0.1"));
+        guard.customize(factory);
     }
 
     @Test

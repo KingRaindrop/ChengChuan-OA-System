@@ -13,7 +13,8 @@ else:
     from browser_smoke import PORT, REPO, ROOT
 
 
-OUTPUT = REPO / "output" / "preview"
+# Routine checks must not overwrite the reviewed images embedded in the README.
+OUTPUT = REPO / ("output/preview" if os.environ.get("OA_UPDATE_PREVIEWS") == "1" else "tmp/test-preview")
 DESKTOP = {"width": 1440, "height": 920}
 MOBILE = {"width": 390, "height": 960}
 

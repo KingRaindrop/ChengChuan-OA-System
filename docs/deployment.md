@@ -1,8 +1,10 @@
 # 澄川办公 · 技术栈与部署指南
 
+本页适用于 2026 年 12 月 21 日的试点 05。仓库中的部署 PDF 和试点 03 原始安装包保留为历史资料，摘要和依赖版本以对应版本为准。
+
 ## 01 产品技术栈与使用范围
 
-本地试点 03 将网页、接口和样例库装在一台电脑上。体验人员可以直接从第 2 页开始。负责集团内网上线的团队请先看第 6 页，逐项确认缺口和验收责任。
+本地试点 05 将网页、接口和样例库装在一台电脑上。体验人员可以直接从第 2 页开始。负责集团内网上线的团队请先看第 6 页，逐项确认缺口和验收责任。
 
 ### 按任务选入口
 
@@ -19,10 +21,10 @@
 | 层次 | 当前选型 | 使用方式 |
 | --- | --- | --- |
 | 界面 | React 与 React DOM 19.2.4，Lucide React 0.577.0 | 自研 Material Design 3 风格组件，三语、四个区域选项和三态主题 |
-| 网页构建 | TypeScript 6.0.3，Vite 8.0.10 | 检查类型后打包 ES2022 资源，由 Java 服务同源提供 |
-| 服务 | Spring Boot 3.5.16，内嵌 Tomcat 10.1.55 | 单进程提供网页和 /api/v1 接口，业务模块执行审批规则 |
-| 事务与连接 | Spring JDBC 6.2.19，HikariCP 6.3.3 | 业务、幂等结果、成功审计与发件箱在本地事务中提交 |
-| 数据 | H2 2.3.232 文件库，附 PostgreSQL JDBC 42.7.11 | 当前使用 H2 兼容模式。生产数据库迁移与行级权限需另行验证 |
+| 网页构建 | TypeScript 6.0.3，Vite 8.4.4 | 检查类型后打包 ES2022 资源，由 Java 服务同源提供 |
+| 服务 | Spring Boot 4.2.1，内嵌 Tomcat 11.0.30 | 单进程提供网页和 /api/v1 接口，业务模块执行审批规则 |
+| 事务与连接 | Spring JDBC 7.1.1，HikariCP 7.1.0 | 业务、幂等结果、成功审计与发件箱在本地事务中提交 |
+| 数据 | H2 2.5.252 文件库，附 PostgreSQL JDBC 42.7.15 | 当前使用 H2 兼容模式。生产数据库迁移与行级权限需另行验证 |
 
 > 试点只允许本机合成数据。访问本机端口的人可以切换演示身份。请勿录入真实资料、接入生产网络、做端口转发、发起真实付款或签章。生产集群、企业认证和密钥服务均未随包交付。
 
@@ -32,27 +34,27 @@
 
 ### 核对环境与交付包
 
-在文件资源管理器进入存放 oas-pilot.zip 的目录，打开 PowerShell。确认 Java 满足版本要求，文件摘要与下方 SHA-256 一致。若不符请停止并重新取得运行包。摘要只适用于本次交付包，重新构建应另行生成。
+在文件资源管理器进入存放 oas-pilot-05.zip 的目录，打开 PowerShell。确认 Java 满足版本要求，文件摘要与下方 SHA-256 一致。若不符请停止并重新取得运行包。摘要只适用于本次交付包，重新构建应另行生成。
 
 ```powershell
 java -version
-(Get-FileHash -Algorithm SHA256 .\oas-pilot.zip).Hash
+(Get-FileHash -Algorithm SHA256 .\oas-pilot-05.zip).Hash
 ```
 
 ```text
-FC8B5B3B24C1FC4927645104718847189C94F589F078B5EB63A8CBC0981680CB
+6F88AB0A637948DBDD9382B28F39AC966A5BCD9DF61FB164FA2AA7B22029A186
 ```
 
 ### 解压并启动
 
-可右键选择“全部解压”，进入包含 Start-OA.cmd 和 lib 的目录，双击启动脚本。也可在新 PowerShell 窗口执行下列命令。若 OA03 已存在，请换一个新目录。遇错停止。
+可右键选择“全部解压”，进入包含 Start-OA.cmd 和 lib 的目录，双击启动脚本。也可在新 PowerShell 窗口执行下列命令。若 OA05 已存在，请换一个新目录。遇错停止。
 
 ```powershell
 $ErrorActionPreference = "Stop"
-New-Item -ItemType Directory -Path .\OA03 -ErrorAction Stop
-tar.exe -xf .\oas-pilot.zip -C .\OA03
+New-Item -ItemType Directory -Path .\OA05 -ErrorAction Stop
+tar.exe -xf .\oas-pilot-05.zip -C .\OA05
 if ($LASTEXITCODE -ne 0) { throw "Extraction failed" }
-Set-Location .\OA03\oas-pilot
+Set-Location .\OA05\oas-pilot
 .\Start-OA.cmd
 ```
 
@@ -90,12 +92,12 @@ Copy-Item -LiteralPath .\.oa-data -Destination $backup -Recurse -ErrorAction Sto
 
 ### 恢复到全新的运行目录
 
-沿用上一步 PowerShell 窗口及目录。以下示例使用第 2 页的相对路径，在 OA03 旁建独立副本。首次启动前应先恢复数据。若重开窗口，请回到原运行目录，将 `$backup` 指向已核对的备份路径。
+沿用上一步 PowerShell 窗口及目录。以下示例使用第 2 页的相对路径，在 OA05 旁建独立副本。首次启动前应先恢复数据。若重开窗口，请回到原运行目录，将 `$backup` 指向已核对的备份路径。
 
 ```powershell
-$dest = "..\..\OA03-restore"
+$dest = "..\..\OA05-restore"
 New-Item -ItemType Directory -Path $dest -ErrorAction Stop
-tar.exe -xf ..\..\oas-pilot.zip -C $dest
+tar.exe -xf ..\..\oas-pilot-05.zip -C $dest
 if ($LASTEXITCODE -ne 0) { throw "Extraction failed" }
 if (Test-Path "$dest\oas-pilot\.oa-data") { throw "Target must be empty" }
 Copy-Item -LiteralPath $backup -Destination "$dest\oas-pilot\.oa-data" -Recurse
@@ -104,11 +106,13 @@ Copy-Item -LiteralPath $backup -Destination "$dest\oas-pilot\.oa-data" -Recurse
 
 ### 升级与回退
 
-试点 02 升级到 03 时，调整到实际路径，按相同方式将停机备份复制到新包。验证原待办、日程和审批历史。升级异常先停新进程，保存新增记录，使用旧包与配套旧库恢复，并逐单对账。禁止用新版已写入的库直接降级。
+从试点 03 或 04 升级到 05 时，调整到实际路径，按相同方式将停机备份复制到新包。首次启动补齐诊断事件表、IT 路由及旧版缺少的授权、站点和范围摘要列。03 旧会话须重新登录，旧命令键仍保留，无法重放缺少授权范围的旧回执。04 未过期且任职未变的会话仍可使用。先核对原待办、日程、审批历史及结果未知的单据，避免换键重复提交。升级异常先停新进程，保存新增记录，使用旧包与配套旧库恢复，并逐单对账。禁止用新版已写入的库直接降级。
 
 > 重启后已核销的模拟用印单仍保留。未使用的许可失效，原申请人可撤回后重新提交。若只想从头体验，另解压一份新包即可，保留原有目录。
 
 ## 04 端口、访问与常见故障
+
+如能进入工作台，先复制提示中的编号，按需点击“报给 IT”。切换到上海试点值班身份江屿，在服务台按编号查找已上报的异常。未收到完整业务回执时先查原单。应用进程或数据库中断时，记录编号与发生时间，使用独立于 OA 的线下联系方式。详见[异常处理和测试记录](pilot-05.md)。
 
 先确认启动窗口中的第一条错误、实际运行目录和访问地址。若需要交给支持人员，只提供时间、错误类型、脱敏后的请求号与版本信息，切勿发送整库、会话令牌或业务正文。
 
@@ -139,7 +143,7 @@ java -cp "lib/*" com.group.oa.OaApplication --server.address=127.0.0.1 --server.
 | 找不到 Java 或版本错误 | 用 where.exe java 找到实际使用的版本。修正 PATH，重新打开窗口，确认 java -version 至少为 17。 |
 | 找不到主类、依赖或网页 | 重新完整解压并保留 lib 目录。单独复制 oas-pilot.jar 或执行 java -jar 无法按当前分发方式启动。 |
 | 连接被拒绝或页面空白 | 等待启动完成，核对 http、回环地址及实际端口。检查首页和 /assets/ 响应，源代码构建需先生成网页。 |
-| 返回 401、403 或 413 | 401 重新选择演示身份。403 核查地址与同源访问。413 检查 POST 长度，试点要求已知长度且不超过 65,536 字节。 |
+| 返回 401、403 或 413 | 401 重新选择演示身份。403 核查本机地址、请求来源、转发头和当前演示授权。413 检查 POST 长度，试点要求已知长度且不超过 65,536 字节。 |
 | 数据库被占用或不可写 | 退出旧实例，检查空间与目录权限。不要删锁文件或改端口强开同一库。必要时从副本恢复。 |
 | 重新打开像全新系统 | 核对当前目录和 .oa-data 路径。停止进程，保留现有目录，按第 3 页恢复正确备份。 |
 
@@ -163,7 +167,7 @@ npm.cmd run build --prefix web
 .\server\gradlew.bat -p server test installDist distZip
 ```
 
-网页先生成 `web/dist`，Gradle 再写入应用 JAR 的 `static` 目录。网页变更后需重打分发包。
+网页先生成 `web/dist`，Gradle 再写入应用 JAR 的 `static` 目录。网页变更后需重打分发包。用于本机复测时，按[测试包准备步骤](../tests/load1000/README.md)复制为 `output/oas-pilot-05.zip` 并生成独立校验文件。
 
 ### 启动与复核
 
@@ -174,7 +178,10 @@ npm.cmd run build --prefix web
 停止服务后在项目根目录复核构建产物。运行包检查使用 Python 3，浏览器回归另需 Playwright 与 Chromium。发行前在独立目录解压测试，禁止包含 .oa-data 或真实凭据。
 
 ```powershell
-python -X utf8 tests/seal_distribution.py
+python -X utf8 tests/deployment_smoke.py --pilot05
+python -X utf8 tests/seal_distribution.py --pilot05
+python -X utf8 tests/feedback_browser.py
+python -X utf8 tests/feedback_recovery.py
 python -X utf8 tests/browser_smoke.py
 Get-FileHash .\server\build\distributions\oas-pilot.zip -Algorithm SHA256
 ```

@@ -1,5 +1,5 @@
 """Offline accounting for the single-use, synthetic database, including the two demo holds."""
-from company import day
+from company import BUNDLE, day
 
 
 def start(m):
@@ -78,6 +78,14 @@ def start(m):
         "refusal_audit": ("SELECT COUNT(*) FROM oa_audit WHERE outcome NOT IN ('REPLAY','OK')",sum(400<=r["status"]<500 for r in m.data)),
         "workspace_forbidden": ("SELECT COUNT(*) FROM oa_audit WHERE outcome='FORBIDDEN' AND event_type='workspace.read'",sum(r["op"]=="view" and r["code"]=="FORBIDDEN" for r in m.data)),
     }
+    if BUNDLE.name == "oas-pilot-05.zip":
+        tests.update({
+            "server_diagnostics": ("SELECT COUNT(*) FROM oa_diagnostic WHERE source='SERVER'",
+                                   sum(400<=r["status"]<500 for r in m.data)),
+            "uncorrelated_diagnostics": ("""SELECT COUNT(*) FROM oa_diagnostic d LEFT JOIN oa_audit a
+                ON a.request_id=d.request_id AND a.outcome=d.code WHERE a.event_id IS NULL""",0),
+            "unsolicited_tickets": ("SELECT COUNT(*) FROM collab_incident WHERE category='DIAGNOSTIC'",0),
+        })
     counts=m.host.db({k:" ".join(sql.split()) for k,(sql,_) in tests.items()})
     for k,(_,expected) in tests.items():
         m.check(k,counts[k],expected)

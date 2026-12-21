@@ -1,6 +1,8 @@
-import { useEffect, useState, type ClipboardEvent } from 'react'
+import { useEffect, useRef, useState, type ClipboardEvent } from 'react'
 import { Check, Clock4, FileText, Forward, Headphones, LockKeyhole, Mail, MessageCircle, ScanLine, Send, X } from 'lucide-react'
 import { tr, type PanelProps } from './shared'
+import { LiveSupportMonitor } from './SupportMonitor'
+import type { Fault } from './api'
 import './CollabPanel.css'
 import './document-theme.css'
 import { dept } from './labels'
@@ -19,12 +21,16 @@ type Ticket = Route & {
 }
 export type CollabData = {
   unread: number
+  canMonitor: boolean
   contacts: Contact[]; messages: Delivery[]; canBcc: boolean; documents: Doc[]
   preview?: { id: string; contents: string; watermark: string; expiresAt: string }
   tickets: Ticket[]; routes: Route[]; incidents: Ticket[]
 }
 
-type Props = PanelProps<CollabData> & { onTab: (tab:Tab)=>void; sources:string[]; onOvertime:(incidentId:string)=>void; onCompliance?:()=>void }
+type Props = PanelProps<CollabData> & {
+  onTab: (tab:Tab)=>void; sources:string[]; onOvertime:(incidentId:string)=>void
+  onCompliance?:()=>void; onSessionExpired?:(fault:Fault)=>void
+}
 
 // Native text controls insert only the plain representation and preserve undo, selection and maxlength.
 function plainTextPaste(event: ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>) {
@@ -35,7 +41,7 @@ export default function CollabPanel(props: Props) {
   return <Workspace key={props.actor.assignmentId} {...props} />
 }
 
-function Workspace({ data, locale, actor, busy, run, initial, onTab, sources, onOvertime, onCompliance }: Props) {
+function Workspace({ data, locale, actor, busy, run, initial, onTab, sources, onOvertime, onCompliance, onSessionExpired }: Props) {
   const t = (cn: string, tw: string, en: string) => tr(locale, cn, tw, en)
   const dt = (iso: string) => new Date(iso).toLocaleString(locale, {
     month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Shanghai'
@@ -48,6 +54,7 @@ function Workspace({ data, locale, actor, busy, run, initial, onTab, sources, on
     { key: 'ticket', icon: Headphones, label: t('服务台', '服務台', 'Service desk') }
   ] as const
   const tab = tabs.find(i => i.key === initial)?.key ?? 'mail'
+  const panel = useRef<HTMLDivElement>(null)
   const [opened, setOpened] = useState('')
   const [requested, setRequested] = useState('')
   const [forward, setForward] = useState('')
@@ -57,7 +64,9 @@ function Workspace({ data, locale, actor, busy, run, initial, onTab, sources, on
   const [subject, setSubject] = useState('')
   const [contents, setContents] = useState('')
   const [attachment, setAttachment] = useState('')
-  const [site, setSite] = useState(model.routes[0]?.site ?? '')
+  // Diagnostic tickets can only originate from the dedicated error report flow.
+  const routes = model.routes.filter(r => r.site !== 'OA-SERVICE' && r.category !== 'DIAGNOSTIC')
+  const [site, setSite] = useState(routes[0]?.site ?? '')
   const [category, setCategory] = useState('OA')
   const chat = tab === 'im'
   const messages = model.messages.filter(item => item.message.channel === (chat ? 'IM' : 'MAIL'))
@@ -85,7 +94,7 @@ function Workspace({ data, locale, actor, busy, run, initial, onTab, sources, on
   }
   async function openDoc(id: string) {
     setRequested('')
-    if (await run('collab.preview', { id })) {
+    if (await run('collab.preview', { id }) && panel.current) {
       setRequested(id); onTab('docs')
     }
   }
@@ -113,12 +122,14 @@ function Workspace({ data, locale, actor, busy, run, initial, onTab, sources, on
     </label>
   }
 
-  const route = model.routes.find(r => r.site === site && r.category === category)
+  const route = routes.find(r => r.site === site && r.category === category)
   const locations: Record<string, string> = {
+    'OA-SERVICE': t('OA 系统服务', 'OA 系統服務', 'OA service'),
     'SH-A03': t('上海园区 · A 座 3 层', '上海園區 · A 座 3 樓', 'Shanghai · A, floor 3'),
     'SH-B08': t('上海园区 · B 座 8 层', '上海園區 · B 座 8 樓', 'Shanghai · B, floor 8')
   }
   const categories: Record<string, string> = {
+    DIAGNOSTIC: t('IT · 异常诊断', 'IT · 異常診斷', 'IT · Error report'),
     OA: t('IT · OA 无法访问', 'IT · OA 無法存取', 'IT · OA unavailable'),
     VPN: t('IT · VPN 断连', 'IT · VPN 中斷', 'IT · VPN disconnected'),
     EQUIPMENT: t('IT · 设备报修', 'IT · 設備報修', 'IT · Equipment repair'),
@@ -133,12 +144,16 @@ function Workspace({ data, locale, actor, busy, run, initial, onTab, sources, on
     return rows.length ? rows.map(item => <article className="cl-ticket" key={item.id}>
       <div className="cl-line"><strong>{item.p0 && <span className="pill danger">P0</span>} {categories[item.category] ?? item.category}</strong><span className="pill">{states[item.state] ?? item.state}</span></div>
       <span>{locations[item.site]} · {item.queue}</span>
+      <div className="cl-identifiers">
+        {!handler && <span>{t('回执号','回執號','Request ID')} <code dir="ltr">{item.id}</code></span>}
+        {(handler || item.incidentId) && <span>{t('主工单号','主工單號','Incident ID')} <code dir="ltr">{handler ? item.id : item.incidentId}</code></span>}
+      </div>
       {!handler && item.p0 && item.incidentId && sources.includes(item.incidentId) &&
         <button className="text-button" disabled={busy} onClick={()=>onOvertime(item.incidentId!)}>
           {t('补报加班','補報加班','Claim overtime')} · {item.incidentId}</button>}
       <div className="cl-line">
-        <span className="muted" title={item.id}>{item.id.slice(0, handler ? 12 : 11)} · {dt(item.updatedAt ?? item.createdAt)}
-          {handler && ' · ' + item.reports + t(' 人报告', ' 人回報', ' reports')}
+        <span className="muted">{dt(item.updatedAt ?? item.createdAt)}
+          {handler && ' · ' + item.reports + t(' 条上报', ' 則回報', ' reports')}
         </span>
         {handler ? <button className="secondary" disabled={busy} onClick={() => run('collab.progress',
           { id: item.id, state: item.state === 'OPEN' ? 'PROCESSING' : 'RESOLVED' })}>
@@ -151,7 +166,7 @@ function Workspace({ data, locale, actor, busy, run, initial, onTab, sources, on
     </article>) : <div className="empty">{t('还没有报修记录', '尚無報修記錄', 'No requests yet')}</div>
   }
 
-  return <div className="cl-root stack">
+  return <div className="cl-root stack" ref={panel}>
     <div className="cl-tabs" role="group" aria-label={t('协作频道', '協作頻道', 'Collaboration')}>
       {tabs.map(({ key, label, icon: Icon }) => {
         const count = model.messages.filter(x => x.message.channel === key.toUpperCase() && x.message.unread).length
@@ -288,17 +303,18 @@ function Workspace({ data, locale, actor, busy, run, initial, onTab, sources, on
       </section>
     </div>}
 
+    {tab === 'ticket' && model.canMonitor && <LiveSupportMonitor locale={locale} onSessionExpired={onSessionExpired}/>}
     {tab === 'ticket' && <div className="cl-grid">
       <form className="panel stack" onSubmit={e => { e.preventDefault(); void run('collab.ticket', { site, category }) }}>
         <h2 className="section-title">{t('提交报修','提交報修','Report an issue')}</h2>
         <label className="field">{t('实际故障地点','實際故障地點','Affected location')}
           <select required value={site} onChange={e => setSite(e.target.value)}>
-            {[...new Set(model.routes.map(r => r.site))].map(id => <option key={id} value={id}>{locations[id]}</option>)}
+            {[...new Set(routes.map(r => r.site))].map(id => <option key={id} value={id}>{locations[id]}</option>)}
           </select>
         </label>
         <label className="field">{t('故障类别','故障類別','Issue')}
           <select required value={category} onChange={e => setCategory(e.target.value)}>
-            {model.routes.filter(r => r.site === site).map(r => <option key={r.category} value={r.category}>{categories[r.category]}</option>)}
+            {routes.filter(r => r.site === site).map(r => <option key={r.category} value={r.category}>{categories[r.category]}</option>)}
           </select>
         </label>
         <div className="cl-note">{t('服务队列','服務佇列','Service queue')} · {route?.queue}</div>

@@ -3,6 +3,7 @@ package com.group.oa;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
 import java.time.Clock;
 import java.util.*;
@@ -13,27 +14,60 @@ import static com.group.oa.PeopleGovernance.*;
 /** Shanghai pilot custody register. A transfer moves equipment only, never account permissions. */
 final class PeopleAssets {
     private final JdbcTemplate db;
+    private final NamedParameterJdbcTemplate named;
     private final Directory directory;
     private final Clock clock;
     private final CollabService collab;
 
     PeopleAssets(JdbcTemplate db, Directory directory, Clock clock, CollabService collab) {
         this.db = db;
+        this.named = new NamedParameterJdbcTemplate(db);
         this.directory = directory;
         this.clock = clock;
         this.collab = collab;
     }
 
-    private static String site(Actor worker) {
-        return switch (worker.deptId()) {
-            case "A" -> "SH-A03";
-            case "B" -> "SH-B08";
-            default -> throw denied();
-        };
+    private static final Map<String,String> PILOT_SITES = Map.of("A","SH-A03","B","SH-B08");
+
+    // Upgrade existing pilot databases once. Never recreate a revoked mapping on startup.
+    static void seedSites(JdbcTemplate db) {
+        if (db.queryForObject("SELECT COUNT(*) FROM oa_seed WHERE revision='asset-sites-01'",Integer.class)!=0) return;
+        PILOT_SITES.forEach((dept,site) -> db.update("""
+            INSERT INTO people_asset_site(entity_id,branch_id,dept_id,site)
+            SELECT d.entity_id,d.branch_id,d.id,? FROM oa_dept d
+             WHERE d.entity_id='e1' AND d.branch_id='sh' AND d.id=?
+               AND NOT EXISTS (SELECT 1 FROM people_asset_site s WHERE s.dept_id=d.id)
+            """,site,dept));
+        db.update("INSERT INTO oa_seed VALUES ('asset-sites-01')");
+    }
+
+    private record Destination(String seat, String dept, String name, String site) {}
+    private record Access(Set<String> sites, Optional<Destination> alternate) {}
+    private static final Access NO_ACCESS = new Access(Set.of(),Optional.empty());
+
+    // Keep stock local to the active seat. Other assignments can only supply a unique move target.
+    private Access access(Actor worker, boolean lock) {
+        var rows = db.query("""
+            SELECT a.id,d.id,d.dept_name,s.site FROM people_asset_site s
+              JOIN oa_dept d ON d.id=s.dept_id AND d.entity_id=s.entity_id AND d.branch_id=s.branch_id
+              JOIN oa_assignment a ON a.dept_id=d.id JOIN oa_person p ON p.id=a.person_id
+             WHERE s.entity_id='e1' AND s.branch_id='sh' AND p.id=? AND p.emp_no=?
+               AND a.role_code='EMPLOYEE' AND a.active AND p.active
+             ORDER BY s.dept_id,s.site,a.id
+            """ + (lock ? " FOR UPDATE" : ""),
+            (r,n) -> new Destination(r.getString(1),r.getString(2),r.getString(3),r.getString(4)),
+            worker.personId(),worker.empNo());
+        Set<String> sites = new HashSet<>();
+        List<Destination> others = new ArrayList<>();
+        for (Destination row : rows) {
+            if (!row.dept().equals(worker.deptId())) others.add(row);
+            else if (row.seat().equals(worker.assignmentId())) sites.add(row.site());
+        }
+        return new Access(sites,others.size()==1 ? Optional.of(others.get(0)) : Optional.empty());
     }
 
     void seed() {
-        for (String site : List.of("SH-A03","SH-B08")) {
+        for (String site : PILOT_SITES.values()) {
             db.update("INSERT INTO collab_route VALUES (?,'EQUIPMENT',?,'mb')",site,site+"-IT-EQUIPMENT");
         }
         String[] items = {"办公笔记本","会议投影仪","移动扩展坞","办公显示器"};
@@ -41,10 +75,10 @@ final class PeopleAssets {
         for (int i = 0; i < items.length; i++) {
             String id = "WMS-00" + (i+1);
             db.update("INSERT INTO people_receipt VALUES (?,'e1','sh',?,?,?,?)",id,
-                i >= 2 ? "SH-B08" : "SH-A03", "SN-SH-00"+(i+1), items[i], clock.instant().minusSeconds(3600));
+                PILOT_SITES.get(i >= 2 ? "B" : "A"), "SN-SH-00"+(i+1), items[i], clock.instant().minusSeconds(3600));
             if (i != 2) card(keeper,id);
         }
-        claim(worker, asset("FA-001"));
+        claim(worker,asset("FA-001"),access(worker,true));
         issue(keeper, asset("FA-001"));
     }
 
@@ -92,8 +126,8 @@ final class PeopleAssets {
         return id;
     }
 
-    private void claim(Actor a, Asset item) {
-        if (!site(a).equals(item.site())) throw denied();
+    private void claim(Actor a, Asset item, Access grants) {
+        if (!grants.sites().contains(item.site())) throw denied();
         changed(db.update("""
             UPDATE people_asset SET person_id=?,emp_no=?,assignment_id=?,dept_id=?,state='REQUESTED'
              WHERE id=? AND state='STOCK'
@@ -101,11 +135,13 @@ final class PeopleAssets {
         event(a,asset(item.id()),"CLAIM");
     }
 
-    private Actor holder(Asset item) {
+    private Access holder(Asset item) {
         if (item.seat() == null) throw conflict();
         Actor owner = directory.require(item.seat());
-        if (!item.mine(owner) || !"EMPLOYEE".equals(owner.role()) || !site(owner).equals(item.site())) throw denied();
-        return owner;
+        if (!item.mine(owner) || !"EMPLOYEE".equals(owner.role())) throw denied();
+        Access grants = access(owner,true);
+        if (!grants.sites().contains(item.site())) throw denied();
+        return grants;
     }
 
     private void issue(Actor keeper, Asset item) {
@@ -114,29 +150,20 @@ final class PeopleAssets {
         event(keeper,item,"ISSUE");
     }
 
-    private Optional<Actor> alternate(Actor a) {
-        List<Actor> matches = directory.seats(a.personId()).stream().filter(b -> b.role().equals("EMPLOYEE")
-            && Set.of("A","B").contains(b.deptId()) && !a.deptId().equals(b.deptId())
-            && a.empNo().equals(b.empNo()) && db.queryForObject("""
-               SELECT COUNT(*) FROM oa_dept WHERE id=? AND entity_id='e1' AND branch_id='sh'
-               """,Integer.class,b.deptId()) == 1).toList();
-        return matches.size()==1 ? Optional.of(matches.get(0)) : Optional.empty();
-    }
-
-    private void transfer(Actor a, Asset item) {
-        Actor to = alternate(a).orElseThrow(PeopleGovernance::denied);
+    private void transfer(Actor a, Asset item, Access grants) {
+        Destination to = grants.alternate().orElseThrow(PeopleGovernance::denied);
         changed(db.update("UPDATE people_asset SET state='MOVING',target_id=? WHERE id=? AND state='HELD'",
-            to.assignmentId(),item.id()));
+            to.seat(),item.id()));
         event(a,item,"TRANSFER");
     }
 
     private void move(Actor keeper, Asset item) {
-        Actor target = alternate(holder(item)).filter(t -> t.assignmentId().equals(item.target()))
+        Destination target = holder(item).alternate().filter(t -> t.seat().equals(item.target()))
             .orElseThrow(PeopleGovernance::denied);
         changed(db.update("""
             UPDATE people_asset SET state='HELD',target_id=NULL,assignment_id=?,dept_id=?,site=?,repair_id=NULL
              WHERE id=? AND state='MOVING' AND target_id=?
-            """,target.assignmentId(),target.deptId(),site(target),item.id(),target.assignmentId()));
+            """,target.seat(),target.dept(),target.site(),item.id(),target.seat()));
         event(keeper,asset(item.id()),"MOVE");
     }
 
@@ -172,7 +199,7 @@ final class PeopleAssets {
         }
     }
 
-    private List<Action> actions(Actor actor, boolean keeper, Asset item) {
+    private List<Action> actions(Actor actor, boolean keeper, Asset item, Access grants) {
         if (keeper) return switch (item.state()) {
             case "REQUESTED" -> List.of(act("people.issue","确认交付","確認交付","Confirm handover"),
                 act("people.decline","驳回领用","駁回領用","Decline request"));
@@ -183,21 +210,32 @@ final class PeopleAssets {
                 List.of(act("people.restock","确认修复入库","確認修復入庫","Restock after repair"));
             default -> List.of();
         };
-        if ("STOCK".equals(item.state()) && item.site().equals(site(actor)))
+        if ("STOCK".equals(item.state()) && grants.sites().contains(item.site()))
             return List.of(act("people.claim","申请领用","申請領用","Request item"));
         if (!item.mine(actor) || !item.state().equals("HELD")) return List.of();
         List<Action> actions = new ArrayList<>();
         actions.add(act("people.returnAsset","申请归还","申請歸還","Request return"));
-        if (!item.repairing()) {
+        if (!item.repairing() && grants.sites().contains(item.site())) {
             actions.add(act("people.repair","报修并建单","報修並建單","Report equipment issue"));
-            alternate(actor).ifPresent(to -> actions.add(act("people.transfer","申请调往 " + to.deptName(),
-                "申請調往 " + to.deptName(),"Request transfer to " + to.deptName())));
+            grants.alternate().ifPresent(to -> actions.add(act("people.transfer","申请调往 " + to.name(),
+                "申請調往 " + to.name(),"Request transfer to " + to.name())));
         }
         return actions;
     }
 
     List<GovEntry> view(Actor actor, boolean keeper) {
         List<GovEntry> output = new ArrayList<>();
+        if (keeper) output.addAll(db.query("""
+            SELECT d.id,d.dept_name FROM oa_dept d
+             WHERE d.entity_id='e1' AND d.branch_id='sh'
+               AND EXISTS (SELECT 1 FROM oa_assignment a JOIN oa_person p ON p.id=a.person_id
+                            WHERE a.dept_id=d.id AND a.active AND p.active AND a.role_code='EMPLOYEE')
+               AND NOT EXISTS (SELECT 1 FROM people_asset_site s
+                                WHERE s.dept_id=d.id AND s.entity_id=d.entity_id AND s.branch_id=d.branch_id)
+             ORDER BY d.id FETCH FIRST 20 ROWS ONLY
+            """, (rs,n) -> new GovEntry("ASSET","SITE-MISSING-"+rs.getString(1),
+            rs.getString(2)+" · 未配置资产站点","请核对部门与站点的对应关系。未分配站点时，员工无法查看或领用库存。",
+            "BLOCKED",false,List.of())));
         if (keeper) output.addAll(db.query("""
             SELECT id,item_name,site,serial_no FROM people_receipt r WHERE entity_id='e1' AND branch_id='sh'
                 AND accepted_at<=? AND NOT EXISTS (SELECT 1 FROM people_asset a WHERE a.receipt_id=r.id)
@@ -206,11 +244,13 @@ final class PeopleAssets {
             rs.getString(1) + " · " + rs.getString(3) + " · " + rs.getString(4) + " · 法人 e1",
             "OPEN",true,List.of(act("people.card","凭验收单建卡","憑驗收單建卡","Register accepted item"))),
             clock.instant()));
+        Access grants = keeper ? NO_ACCESS : access(actor,false);
+        String stock = grants.sites().isEmpty() ? "" : " OR (a.state='STOCK' AND a.site IN (:sites))";
         List<Asset> items = keeper ? db.query(QUERY + " ORDER BY a.id", ROW) :
-            db.query(QUERY + """
-                AND ((a.state='STOCK' AND a.site=?) OR (a.person_id=? AND a.assignment_id=? AND a.emp_no=?
-                  AND a.dept_id=?)) ORDER BY a.id
-                """, ROW,site(actor),actor.personId(),actor.assignmentId(),actor.empNo(),actor.deptId());
+            named.query(QUERY + """
+                AND ((a.person_id=:person AND a.assignment_id=:seat AND a.emp_no=:empNo AND a.dept_id=:dept)
+                """ + stock + ") ORDER BY a.id",Map.of("person",actor.personId(),"seat",actor.assignmentId(),
+                "empNo",actor.empNo(),"dept",actor.deptId(),"sites",grants.sites()),ROW);
         for (Asset item : items) {
             String status = switch (item.state()) {
                 case "STOCK" -> "在库";
@@ -221,7 +261,7 @@ final class PeopleAssets {
                 case "REPAIR" -> item.repairing() ? "送修隔离" : "待复验入库";
                 default -> throw conflict();
             };
-            List<Action> buttons = actions(actor,keeper,item);
+            List<Action> buttons = actions(actor,keeper,item,grants);
             String detail = item.id() + " · " + item.serial() + " · 法人 e1 · " + item.site()
                 + (item.empNo()==null ? "" : " · " + item.empNo() + " / " + item.seat())
                 + (item.target()==null ? "" : " → " + item.target())
@@ -237,18 +277,19 @@ final class PeopleAssets {
         if (keeper && action.equals("people.card")) return card(actor,id);
         // Custodians and the HR freeze follow the same person -> asset order. Recheck the hint after locking.
         Asset hint = asset(id);
-        if (!keeper && !hint.mine(actor) && !(hint.state().equals("STOCK") && hint.site().equals(site(actor))))
+        Access grants = keeper ? NO_ACCESS : access(actor,true);
+        if (!keeper && !hint.mine(actor) && !(hint.state().equals("STOCK") && grants.sites().contains(hint.site())))
             throw denied();
         if (keeper && hint.person() != null)
             db.queryForObject("SELECT id FROM oa_person WHERE id=? FOR UPDATE",String.class,hint.person());
         db.queryForObject("SELECT id FROM people_asset WHERE id=? FOR UPDATE",String.class,id);
         Asset item = asset(id);
         if (!Objects.equals(hint.person(),item.person()) || !hint.state().equals(item.state())) throw conflict();
-        if (actions(actor,keeper,item).stream().noneMatch(a -> a.code().equals(action))) throw denied();
+        if (actions(actor,keeper,item,grants).stream().noneMatch(a -> a.code().equals(action))) throw denied();
         switch (action) {
-            case "people.claim" -> claim(actor,item);
+            case "people.claim" -> claim(actor,item,grants);
             case "people.issue" -> issue(actor,item);
-            case "people.transfer" -> transfer(actor,item);
+            case "people.transfer" -> transfer(actor,item,grants);
             case "people.move" -> move(actor,item);
             case "people.repair" -> repair(actor,item);
             case "people.returnAsset" -> {

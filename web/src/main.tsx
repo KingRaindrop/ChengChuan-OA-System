@@ -2,13 +2,15 @@ import './tokens.css'
 import {useState,useEffect,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
 import {
-  Bell, Building2, CalendarDays, Check, ChevronDown, ChevronRight, ChevronsUpDown, CircleCheckBig,
+  Bell, Building2, CalendarDays, Check, ChevronDown, ChevronRight, ChevronsUpDown,
   ClipboardCheck, Clock4, FileText, FolderClosed, Globe2, Headset, LayoutGrid, Mail, Menu, MessagesSquare,
-  PanelLeftClose, Stamp, RefreshCw, Search, ShieldCheck, Timer, UserRoundCog, Wallet, X, type LucideIcon
+  PanelLeftClose, Stamp, RefreshCw, Search, ShieldCheck, Timer, UserRoundCog, Wallet, type LucideIcon
 } from 'lucide-react'
 import { Fault, forget, request, signIn, snapshot, token, type Workspace } from './api'
 import type { Locale, PanelProps,Task } from './shared'
-import { translator, labels, languages, dept, role, errorText, type Page } from './labels'
+import { translator, labels, languages, dept, role, type Page } from './labels'
+import { Feedback, type FeedbackLevel } from './Feedback'
+import { AppBoundary, MyReports, useProblems } from './Problems'
 import { appearance, appearanceProfile, ThemeSwitch, useLocale } from './theme'
 import { Face, Modal, Warning } from './ui'
 import { Dashboard } from './Dashboard'
@@ -42,17 +44,29 @@ function App() {
   const [query,setQuery]=useState('')
   const [overlay,setOverlay]=useState<Overlay>(null)
   const [taskId,setTaskId]=useState('')
-  const [message,notify]=useState('')
-  const [problem,setProblem]=useState('')
+  const [message,setMessage]=useState('')
+  const [level,setLevel]=useState<FeedbackLevel>('success')
+  function notify(text:string,kind:FeedbackLevel='success'){setLevel(kind);setMessage(text)}
   const [disconnected,setDisconnected]=useState(false)
   const t=translator(locale),l=labels(locale)
   const seq=useRef(0)
   const locked=useRef(false)
   const retryKeys=useRef(new Map<string,string>())
-  function report(e:unknown){
-    const code=e instanceof Fault?e.code:'UNAVAILABLE'
-    if(code==='SESSION_EXPIRED'){forget();appearance.useProfile('default');setData(null)}
-    setProblem(code)
+  const problems=useProblems(locale,endSession,()=>{
+    if(data&&!locked.current&&!disconnected)void sync()
+  })
+  function clear(){if(!disconnected)problems.clear()}
+  function resetWorkspace(){
+    seq.current++
+    problems.clear();setDisconnected(false)
+    setData(null);go('home');notify('');retryKeys.current.clear()
+  }
+  function endSession(){
+    forget();appearance.useProfile('default');resetWorkspace()
+  }
+  function report(e:unknown,connection=false){
+    notify('')
+    problems.show(e,connection)
   }
   async function sync(){
     const n=++seq.current
@@ -62,24 +76,29 @@ function App() {
       if(n!==seq.current)return false
       appearance.useProfile(profile)
       setData(state);setDisconnected(false)
+      if(problems.recover())notify(translator(appearance.locale())('工作台已重新连接，请核对操作结果。','工作臺已重新連線，請核對操作結果。','Reconnected. Check the result of your last action.'),'info')
       return state
     } catch(e){
       if(n===seq.current){
-        if(e instanceof Fault && e.status===403){forget();appearance.useProfile('default');setData(null)}
-        report(e);setDisconnected(true)
+        if(e instanceof Fault && e.status===403)endSession()
+        report(e,true);setDisconnected(true)
       }
       return false
     }
   }
+  function refresh(){
+    if(locked.current)return
+    clear();void sync()
+  }
   async function init(){
-    setProblem('')
+    problems.clear()
     try {
       if(!token()) await signIn('ma',true)
       await sync()
     }catch(e){report(e)}
   }
   function open(next:Overlay){
-    setMenu(false);setTaskId('');setProblem('');setQuery('');setOverlay(next)
+    setMenu(false);setTaskId('');clear();setQuery('');setOverlay(next)
   }
   function go(next:Page, sourceId=''){
     setSource(sourceId)
@@ -90,26 +109,33 @@ function App() {
     const update=()=>{if(!document.hidden&&!locked.current&&token())void sync()}
     const timer=setInterval(update,30000)
     const hotkey=(e:KeyboardEvent)=>{
-      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]')){
+      if(token()&&!locked.current&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]')){
         e.preventDefault();open('search')
       }
       if(e.key==='Escape')setMenu(false)
     }
     document.addEventListener('visibilitychange',update)
     window.addEventListener('keydown',hotkey)
-    return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',update);window.removeEventListener('keydown',hotkey)}
+    // Do not retain exception text, rejected values or source URLs.
+    const unexpected=()=>report(new Fault('CLIENT_ERROR',0))
+    window.addEventListener('error',unexpected)
+    window.addEventListener('unhandledrejection',unexpected)
+    return ()=>{
+      clearInterval(timer);document.removeEventListener('visibilitychange',update);window.removeEventListener('keydown',hotkey)
+      window.removeEventListener('error',unexpected);window.removeEventListener('unhandledrejection',unexpected)
+    }
   },[])
   useEffect(()=>{if(!message)return;const timer=setTimeout(()=>notify(''),3000);return ()=>clearTimeout(timer)},[message])
   async function swap(id:string,demo:boolean){
     if(locked.current)return
-    seq.current++;locked.current=true;setBusy(true)
-    setData(null);go('home');notify('');retryKeys.current.clear()
+    locked.current=true;setBusy(true)
+    resetWorkspace()
     try{await signIn(id,demo);await sync()}catch(e){report(e)}
     finally{locked.current=false;setBusy(false)}
   }
   const run:PanelProps['run']=async(action,payload)=>{
     if(locked.current || !data || disconnected)return false
-    locked.current=true;setBusy(true);setProblem('');notify('')
+    locked.current=true;setBusy(true);problems.clear();notify('')
     seq.current++
     const tag=JSON.stringify([data.actor.assignmentId,action,payload])
     const key=retryKeys.current.get(tag)??crypto.randomUUID()
@@ -118,28 +144,37 @@ function App() {
       await request('actions/'+action,payload,key)
       retryKeys.current.delete(tag)
       const ok=await sync()
+      // A completed write may be followed by session expiry. Its former dialog
+      // must not close over the re-entry prompt and dismiss the expiry message.
+      if(!ok&&!token())return false
       if(ok&&action==='gov.exam'&&'governance' in ok){
         const quiz=ok.governance.entries.find(e=>e.module==='COMPLIANCE'&&e.id===payload.id)
         if(quiz?.state==='DONE')notify(t('考核已通过，资料仍按岗位授权查看。','考核已通過，資料仍依職位授權查看。','Quiz passed. Access still depends on your role.'))
-        else if(quiz?.state==='PENDING')notify(t('考核未通过，请重读制度后再试。每小时最多 3 次。','考核未通過，請重讀制度後再試。每小時最多 3 次。','Quiz not passed. Review the policy and retry. Up to 3 attempts per hour.'))
+        else if(quiz?.state==='PENDING')notify(t('考核未通过，请重读制度后再试。每小时最多 3 次。','考核未通過，請重讀制度後再試。每小時最多 3 次。','Quiz not passed. Review the policy and retry. Up to 3 attempts per hour.'),'warning')
       }else if(ok&&!['collab.read','collab.preview'].includes(action))
         notify(action==='time.punch'?t('打卡已记录','打卡已記錄','Punch recorded'):t('操作已完成','操作已完成','Saved'))
       return true
     }catch(e){
-      if(e instanceof Fault && e.status<500)retryKeys.current.delete(tag)
-      if(e instanceof Fault && e.status===409)await sync()
+      if(e instanceof Fault && [400,403,409].includes(e.status))retryKeys.current.delete(tag)
+      if(e instanceof Fault && e.status===409 && !(await sync()))return false
       report(e);return false
     }finally{locked.current=false;setBusy(false)}
   }
-  if(!data)return <div className="loading"><img src="/brand.svg" alt="" width="44"/><strong>{problem?errorText(locale,problem):t('正在载入工作台','載入工作臺中','Loading workspace')}</strong>
-    {problem&&<button className="primary" onClick={init}>{t('重新进入','重新進入','Reopen')}</button>}</div>
+  if(!data)return problems.render('page',init,t('重新进入','重新進入','Reopen')) ??
+    <div className="loading" role="status"><img src="/brand.svg" alt="" width="44"/><strong>{t('正在载入工作台','載入工作臺中','Loading workspace')}</strong></div>
+  const retry=disconnected || (problems.current && (problems.current.fault.status===0 || problems.current.fault.status>=500 ||
+    problems.current.fault.code==='INCOMPLETE_RESPONSE')) ? refresh : undefined
+  const banner=problems.render('banner',retry,l.refresh)
+  const warning=problems.render('modal',retry,l.refresh)
+  const snack=message&&<Feedback variant="snack" level={level} locale={locale} text={message} dismiss={()=>notify('')}/>
+  const mine=<MyReports key={data.actor.assignmentId} locale={locale} run={run} busy={busy||disconnected} problem={report}/>
   if('auditSeals' in data)return <SealAudit key={data.actor.assignmentId} data={data} locale={locale} changeLocale={changeLocale}
-    disabled={busy||disconnected} swap={id=>void swap(id,true)} refresh={()=>{setProblem('');void sync()}} error={problem?errorText(locale,problem):''}/>
-  const warning=problem?errorText(locale,problem):''
+    disabled={busy||disconnected} swap={id=>void swap(id,true)} refresh={refresh} report={report} clear={clear}
+    error={banner} support={mine} message={snack}/>
   if(!('time' in data))return <Warning.Provider value={warning}>
     <SpecialistDesk key={data.actor.assignmentId} data={data} locale={locale} changeLocale={changeLocale}
-      busy={busy||disconnected} run={run} error={warning} clear={()=>setProblem('')} message={message} swap={id=>void swap(id,true)}
-      refresh={()=>{setProblem('');void sync()}}/>
+      busy={busy||disconnected} run={run} error={banner} clear={clear} message={snack} support={mine} swap={id=>void swap(id,true)}
+      refresh={refresh}/>
   </Warning.Provider>
   const {actor,seats,collab}=data
   const activeTask=data.tasks.find(q=>q.id===taskId)
@@ -184,7 +219,7 @@ function App() {
           </button>
           <button className="search-button" aria-label={l.search} onClick={()=>open('search')}><Search size={18}/><span>{l.search}</span><kbd>Ctrl K</kbd></button>
           <div className="tools">
-            <button className="icon-button" aria-label={l.refresh} title={l.refresh} disabled={busy} onClick={()=>{setProblem('');void sync()}}><RefreshCw size={18}/></button>
+            <button className="icon-button" aria-label={l.refresh} title={l.refresh} disabled={busy} onClick={refresh}><RefreshCw size={18}/></button>
             <ThemeSwitch locale={locale}/>
             <button className="icon-button" aria-label="Language" title={languages[locale]} onClick={()=>open('language')}><Globe2 size={20}/></button>
           <button className="icon-button bell" aria-label={l.notice} title={l.notice} onClick={()=>open('notice')}><Bell size={20}/>{!!(collab.unread||counts.overtime||counts.seal||counts.governance)&&<i/>}</button>
@@ -192,17 +227,15 @@ function App() {
           <button className="account" title={l.demo} aria-label={l.demo} onClick={()=>open('demo')}><Face name={actor.name}/><span>{actor.name}</span><ChevronDown size={15}/></button>
         </header>
         <main>
-          {(disconnected||problem)&&<div role="alert" className="alert"><span>{disconnected?t('连接中断，已暂停提交，请刷新核对。','連線中斷，已暫停提交，請重新整理。','Connection lost. Refresh before submitting.'):warning}</span>
-            {disconnected?<button className="text-button" onClick={()=>{setProblem('');void sync()}}>{l.refresh}</button>:<button className="icon-button" aria-label={l.close} onClick={()=>setProblem('')}><X size={18}/></button>}
-          </div>}
+          {banner}
           {page!=='home'&&<div className="page-heading"><button onClick={()=>go('home')}>{l.home}</button><ChevronRight size={16}/><h1>{l[activePage]}</h1></div>}
           {page==='home'?<Dashboard {...props}/>:page==='tasks'?<Inbox data={data} locale={locale} openTask={openTask} expand={()=>{}} full/>:
            page==='calendar'?<Schedule date={data.time.businessDate} items={data.calendar.items} locale={locale} run={run} busy={props.busy} expanded onExpand={()=>go('home')}/>:
            activePage==='overtime'?<OvertimePanel key={panelId} {...panel} data={data.overtime} alerts={data.overtimeAlerts}
              sourceId={source} onComp={()=>go('comp')} shared={seats.length>1}/>:
-           activePage==='governance'?<GovernancePanel key={panelId} {...panel} initial={source} data={data.governance} clear={()=>setProblem('')}/>:
+           activePage==='governance'?<GovernancePanel key={panelId} {...panel} initial={source} data={data.governance} clear={clear}/>:
            activePage==='seal'?<SealPanel key={panelId} {...panel} data={data.seal}/>:activePage==='attendance'?<TimePanel {...panel} data={data.time}/>:activePage==='finance'?<FinancePanel {...panel} data={data.finance}/>:
-             <CollabPanel key={panelId} {...panel} data={collab} onTab={setPage}
+             <CollabPanel key={panelId} {...panel} data={collab} onTab={setPage} onSessionExpired={report}
                onCompliance={['MANAGER','DIRECTOR'].includes(actor.role)&&data.governance?.entries.some(e=>e.module==='COMPLIANCE'&&e.todo)
                  ?()=>go('governance','COMPLIANCE'):undefined}
                sources={data.overtime.sources.map(s=>s.id)} onOvertime={id=>go('overtime',id)}/>}
@@ -241,8 +274,8 @@ function App() {
             {!searchDocs.length&&!searchPages.length&&!searchTasks.length&&!searchModules.length&&<div className="empty">{l.empty}</div>}
           </div></>}
       </Modal>}
-      {message&&<div className="snack" role="status"><CircleCheckBig size={19}/>{message}<button className="icon-button" aria-label={l.close} onClick={()=>notify('')}><X size={16}/></button></div>}
+      {snack}
     </div>
   </Warning.Provider>
 }
-createRoot(document.getElementById('root')!).render(<App/>)
+createRoot(document.getElementById('root')!).render(<AppBoundary><App/></AppBoundary>)

@@ -9,6 +9,15 @@ CREATE TABLE IF NOT EXISTS people_operator (
     branch_id varchar(96) NOT NULL
 );
 
+-- No grant means no stock for the department. Personal custody is checked independently.
+CREATE TABLE IF NOT EXISTS people_asset_site (
+    entity_id varchar(96) NOT NULL,
+    branch_id varchar(96) NOT NULL,
+    dept_id varchar(96) NOT NULL REFERENCES oa_dept(id),
+    site varchar(32) NOT NULL CHECK (TRIM(site)<>''),
+    PRIMARY KEY(entity_id,branch_id,dept_id,site)
+);
+
 -- Simulated accepted WMS receipts. A purchasing approval cannot create a card.
 CREATE TABLE IF NOT EXISTS people_receipt (
     id varchar(96) PRIMARY KEY,

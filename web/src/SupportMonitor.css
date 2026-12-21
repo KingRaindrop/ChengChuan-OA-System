@@ -1,0 +1,85 @@
+.support-monitor {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.support-monitor .sm-head {
+  display: grid; align-items: center; gap: 12px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.support-monitor .sm-head .muted { font-size: 12px; }
+.support-monitor .sm-symbol {
+  display: grid; place-items: center; height: 42px; width: 42px;
+  border-radius: 15px; background: var(--oa-selected); color: var(--oa-primary);
+}
+.support-monitor .sm-head button { width: 42px; height: 42px; background: var(--oa-subtle); }
+.support-monitor .sm-stats {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr));
+  border-radius: 16px; background: var(--oa-subtle); padding: 6px;
+}
+.support-monitor .sm-stats div {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 4px 12px; padding: 6px; border-radius: 12px; color: var(--oa-secondary);
+}
+.support-monitor dt { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.support-monitor dd { color: var(--oa-text); font-size: 22px; font-weight: 600; }
+.support-monitor .sm-stats .sm-danger, .support-monitor .sm-danger {
+  background: var(--oa-danger-bg); color: var(--oa-danger);
+}
+.support-monitor .sm-danger dd { color: inherit; }
+.support-monitor .sm-client, .support-monitor .sm-offline {
+  background: var(--oa-warning-bg); color: var(--oa-warning);
+}
+.support-monitor .sm-offline { padding: 12px 16px; border-radius: 14px; }
+.support-monitor .sm-columns {
+  display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); gap: 24px;
+}
+.support-monitor .sm-columns > div { min-width: 0; }
+.support-monitor h3 { font-size: 15px; min-height: 40px; display: flex; align-items: center; }
+.support-monitor .sm-rules { color: var(--oa-muted); font-size: 12px; line-height: 1.6; }
+.support-monitor .sm-tools {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; justify-content: space-between;
+}
+.support-monitor .sm-search { position: relative; min-width: 0; flex: 1 1 240px; max-width: 330px; }
+.support-monitor .sm-search svg { position: absolute; left: 12px; top: 12px; color: var(--oa-muted); }
+.support-monitor .sm-search input[type=search] {
+  width: 100%; padding: 8px 12px 8px 34px; font-size: 13px; border-radius: 24px; min-height: 40px;
+}
+.support-monitor .sm-list {
+  list-style: none; margin: 8px 0 0; padding: 0 4px;
+  max-height: min(330px, 49vh); overflow-y: auto;
+}
+.support-monitor li { padding-block: 12px; border-top: 1px solid var(--oa-border); }
+.support-monitor .sm-line, .support-monitor .sm-reference {
+  display: flex; gap: 5px 10px; flex-wrap: wrap; align-items: center;
+  font-size: 12px; color: var(--oa-muted);
+}
+.support-monitor .sm-line + .sm-line, .support-monitor .sm-line + .sm-reference { margin-top: 5px; }
+.support-monitor .sm-line strong { color: var(--oa-text); font-size: 14px; font-weight: 600; }
+.support-monitor .sm-count {
+  font-size: 14px; font-weight: 600; margin-inline-start: auto; color: var(--oa-text);
+}
+.support-monitor .sm-when { margin-inline-start: auto; }
+.support-monitor code { color: var(--oa-secondary); user-select: all; font-size: 12px; }
+.support-monitor .sm-reference {
+  display: grid; grid-template-columns: 5em minmax(0,1fr) 36px; gap: 0 8px;
+}
+.support-monitor .sm-copy-status { grid-column: 2 / -1; color: var(--oa-primary); }
+.support-monitor .sm-empty {
+  display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--oa-muted);
+  margin-top: 8px; border-top: 1px solid var(--oa-border); padding: 18px 0 8px;
+}
+@media (max-width: 940px) {
+  .support-monitor .sm-columns { grid-template-columns: minmax(0,1fr); gap: 12px; }
+}
+@media (max-width: 600px) {
+  .support-monitor .sm-stats div { flex-direction: column; flex-wrap: nowrap; text-align: center; }
+  .support-monitor dt { min-height: 36px; font-size: 12px; }
+  .support-monitor dt svg { display: none; }
+  .support-monitor .sm-reference { grid-template-columns: minmax(0,1fr) 40px; }
+  .support-monitor .sm-reference code { grid-column: 1; }
+  .support-monitor .sm-reference button { grid-column: 2; grid-row: 1 / 3; width: 40px; height: 40px; }
+  .support-monitor .sm-reference + .sm-reference { margin-top: 8px; }
+  .support-monitor .sm-copy-status { grid-column: 1 / -1; }
+  .support-monitor .sm-search { max-width: none; }
+}

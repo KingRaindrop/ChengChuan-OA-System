@@ -16,7 +16,7 @@ def start(m):
         m.batch("missing_session",[login(u) for u in who if not m.tokens.get(u)],4)
     m.check("distinct_sessions",len(set(m.tokens.values())),1000)
     def home(u):
-        if m.meta["variant"]=="isolated-asset-read-control" and u in WORKERS and GROUP[u]>=2:
+        if u in WORKERS and GROUP[u]>=2:
             def no_inventory(obj):
                 entries=obj["governance"]["entries"]
                 return (any(e["module"]=="PORTAL" for e in entries)
@@ -24,10 +24,8 @@ def start(m):
             return Job(u,test=no_inventory)
         return Job(u)
     m.batch("home",[home(u) for u in who],48,1000/30)
-    if m.meta["variant"]=="isolated-asset-read-control":
-        m.meta["control_sha256"]=m.host.control_sha
-        unknown={m.actor[u] for u in WORKERS if GROUP[u]>=2}
-        m.check("unmapped_no_inventory",sum(x["phase"]=="home" and x["pid"] in unknown and x["valid"] for x in m.data),874)
+    unknown={m.actor[u] for u in WORKERS if GROUP[u]>=2}
+    m.check("unmapped_no_inventory",sum(x["phase"]=="home" and x["pid"] in unknown and x["valid"] for x in m.data),874)
     m.end()
 
     m.begin(2,"上班打卡与网络重试")

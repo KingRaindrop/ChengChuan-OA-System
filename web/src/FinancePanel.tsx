@@ -10,6 +10,7 @@ export type FinanceView = {
   usedCents: number
   availableCents: number
   canSubmit: boolean
+  budgetConfigured?: boolean
   details: Record<string, { project: string; invoiceTail: string; amountCents: number }>
 }
 
@@ -99,7 +100,11 @@ function FinanceWorkspace({ actor, locale, data, run, busy, tasks, openTask, ini
             {isPurchase ? purchaseLabel : expenseLabel}
           </button>)}
         </div>
-        {!budget.canSubmit ? <p className="fin-note" role="status">{t(
+        {budget.budgetConfigured === false ? <p className="fin-note" role="status">{t(
+          '本部门尚未配置预算，暂不能发起申请。',
+          '本部門尚未設定預算，暫時無法提出申請。',
+          'Requests are unavailable until a budget is set for this department.'
+        )}</p> : !budget.canSubmit ? <p className="fin-note" role="status">{t(
           '当前席位无独立上级，暂不能发起。可在单据列表处理待办。',
           '目前席位無獨立上級，暫不能發起。可在單據清單處理待辦。',
           'No independent supervisor is available for this seat. You can still review assigned requests.'

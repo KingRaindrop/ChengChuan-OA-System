@@ -1,14 +1,19 @@
 """Temporary company fixture for the packaged Windows pilot. No external targets."""
 from pathlib import Path
-import os,sys,tempfile,ctypes,signal,socket,hashlib,subprocess,time,zipfile
+import argparse,os,sys,tempfile,ctypes,signal,socket,subprocess,time,zipfile
 from datetime import datetime,timedelta,timezone
 import psutil
+from verify import selected_package
 
 HERE=Path(__file__).resolve().parent
 ROOT=HERE.parents[1]
-BUNDLE=ROOT/"output/oas-pilot.zip"
-SHA=hashlib.sha256(BUNDLE.read_bytes()).hexdigest().upper()
-assert SHA==BUNDLE.with_suffix(".zip.sha256").read_text().split()[0]
+if not __debug__:
+    sys.exit("Assertions are required. Run without -O.")
+_parser=argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+_parser.add_argument("--pilot05", action="store_true", help="Use the 05 ZIP and SHA-256 instead of 04")
+_parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+_options=_parser.parse_args()
+BUNDLE,SHA=selected_package(_options.pilot05)
 ZONE=timezone(timedelta(hours=8))
 def now():
     return datetime.now(ZONE)
@@ -36,6 +41,8 @@ def make_sql():
     into="INSERT INTO oa_assignment(id,person_id,dept_id,role_code,manager_id) VALUES "
     yield into+",".join(f"('{MGR[i]}','s{i+9:04}','{DEPT[i]}','MANAGER','dir')" for i in range(2,20))
     yield into+",".join(f"('{s}','s{s[1:]}','{DEPT[GROUP[s]]}','EMPLOYEE','{MANAGER[s]}')" for s in GROUP if s[0] in "uv")
+    # Only this disposable fixture admits the simulated staff. Do not put them on the demo menu.
+    yield "INSERT INTO oa_demo_assignment(assignment_id,person_id,emp_no,role_code,listed) SELECT a.id,p.id,p.emp_no,a.role_code,FALSE FROM oa_assignment a JOIN oa_person p ON p.id=a.person_id WHERE p.emp_no LIKE 'SIM%' AND p.id LIKE 's%'"
     yield "INSERT INTO time_account SELECT id FROM oa_person WHERE emp_no LIKE 'SIM%'"
     for code,valid,qty in [('short',30,720),('long',365,3840)]:
         yield f"INSERT INTO time_lot(id,person_id,valid_from,expires_on,granted_at,granted_minutes) SELECT concat('{code}',id),id,DATE '{day(-1)}',DATE '{day(valid)}',CURRENT_TIMESTAMP,{qty} FROM oa_person WHERE emp_no LIKE 'SIM%'"
@@ -136,13 +143,14 @@ class Host:
         self.start()
 
 def run(main,host_type=Host):
-    if os.name=="nt" and "--worker" not in sys.argv:
+    if os.name=="nt" and not _options.worker:
         p=subprocess.Popen([sys.executable,"-X","utf8","-u",str(Path(sys.argv[0]).resolve()),"--worker",*sys.argv[1:]],creationflags=subprocess.CREATE_NO_WINDOW,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
         for line in p.stdout: print(line.decode("utf8",errors="replace").rstrip(),flush=True)
         sys.exit(p.wait())
     if os.name=="nt":
         if not ctypes.windll.kernel32.SetConsoleCtrlHandler(None,False):sys.exit("No test console")
         signal.signal(signal.SIGINT,lambda *_:None)
+    print("PACKAGE",BUNDLE.name,SHA,flush=True)
     with tempfile.TemporaryDirectory(prefix="oa1000_") as tmp:
         host=host_type(Path(tmp))
         try:

@@ -44,33 +44,38 @@ final class CollabDesk {
     record Incident(String id, String site, String category, String queue, String state,
                     int reports, String createdAt) {}
 
-    void addView(Actor me, Map<String,Object> out) {
-        out.put("routes", db.query("SELECT site, category, queue_code FROM collab_route ORDER BY site,category",
+    void addView(Actor me, Map<String,Object> out, String scope) {
+        boolean duty = SupportService.onDuty(db, me.assignmentId());
+        out.put("canMonitor", duty);
+        out.put("routes", db.query("SELECT site, category, queue_code FROM collab_route WHERE category<>'DIAGNOSTIC' ORDER BY site,category",
             (rs,n) -> new Route(rs.getString(1), rs.getString(2), rs.getString(3))));
         out.put("tickets", db.query("""
             SELECT t.id, i.id, i.site, i.category, r.queue_code, i.state, t.created_at, i.updated_at, t.confirmed_at, i.p0
               FROM collab_ticket t JOIN collab_incident i ON t.incident_id=i.id
               JOIN collab_route r ON i.site=r.site AND i.category=r.category
-             WHERE t.reporter=? ORDER BY t.created_at DESC
+             WHERE t.reporter=? AND (i.category<>'DIAGNOSTIC' OR EXISTS
+                (SELECT 1 FROM oa_diagnostic d WHERE d.ticket_id=t.id AND d.owner_scope=?))
+             ORDER BY t.created_at DESC
             """, (rs,n) -> {
                 Timestamp confirmed = rs.getTimestamp(9);
                 return new Receipt(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
                     rs.getString(5), confirmed == null ? rs.getString(6) : "CLOSED",
                     rs.getTimestamp(7).toInstant().toString(),
                     (confirmed == null ? rs.getTimestamp(8) : confirmed).toInstant().toString(),rs.getBoolean(10));
-            }, me.assignmentId()));
+            }, me.assignmentId(),scope));
         out.put("incidents", db.query("""
             SELECT i.id, i.site, i.category, r.queue_code, i.state,
                    (SELECT count(*) FROM collab_ticket t WHERE t.incident_id=i.id), i.created_at
               FROM collab_incident i JOIN collab_route r ON r.site=i.site AND r.category=i.category
-             WHERE r.handler=? AND i.state<>'RESOLVED' ORDER BY i.created_at
+             WHERE r.handler=? AND i.state<>'RESOLVED' AND (i.category<>'DIAGNOSTIC' OR ?) ORDER BY i.created_at
             """, (rs,n) -> new Incident(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
-                rs.getString(5), rs.getInt(6), rs.getTimestamp(7).toInstant().toString()), me.assignmentId()));
+                rs.getString(5), rs.getInt(6), rs.getTimestamp(7).toInstant().toString()), me.assignmentId(), duty));
     }
 
-    Object command(Actor me, String action, JsonNode body) {
+    Object command(Actor me, String action, JsonNode body, String scope) {
         if ("collab.ticket".equals(action)) {
             fields(body, "site", "category");
+            if ("DIAGNOSTIC".equals(Inputs.text(body, "category", 32))) throw denied();
             return Map.of("id", create(me.assignmentId(), Inputs.text(body, "site", 32),
                 Inputs.text(body, "category", 32)));
         }
@@ -85,8 +90,8 @@ final class CollabDesk {
             };
             if (db.queryForList("""
                 SELECT i.id FROM collab_incident i JOIN collab_route r ON i.site=r.site AND i.category=r.category
-                 WHERE r.handler=? AND i.id=? FOR UPDATE
-                """, String.class, me.assignmentId(), id).isEmpty()) throw denied();
+                 WHERE r.handler=? AND i.id=? AND (i.category<>'DIAGNOSTIC' OR ?) FOR UPDATE
+                """, String.class, me.assignmentId(), id, SupportService.onDuty(db,me.assignmentId())).isEmpty()) throw denied();
             int changed = db.update("UPDATE collab_incident SET state=?, updated_at=? WHERE id=? AND state=?",
                 next, Timestamp.from(clock.instant()), id, expected);
             if (changed != 1) throw changed();
@@ -94,8 +99,11 @@ final class CollabDesk {
         }
         fields(body, "id");
         String id = Inputs.text(body, "id", 64);
-        if (db.queryForList("SELECT id FROM collab_ticket WHERE id=? AND reporter=?",
-            String.class, id, me.assignmentId()).isEmpty()) throw denied();
+        if (db.queryForList("""
+            SELECT t.id FROM collab_ticket t JOIN collab_incident i ON i.id=t.incident_id
+             WHERE t.id=? AND t.reporter=? AND (i.category<>'DIAGNOSTIC' OR EXISTS
+                (SELECT 1 FROM oa_diagnostic d WHERE d.ticket_id=t.id AND d.owner_scope=?))
+            """,String.class,id,me.assignmentId(),scope).isEmpty()) throw denied();
         int changed = db.update("""
             UPDATE collab_ticket SET confirmed_at=? WHERE id=? AND reporter=? AND confirmed_at IS NULL
              AND incident_id IN (SELECT id FROM collab_incident WHERE state='RESOLVED')
@@ -105,21 +113,36 @@ final class CollabDesk {
     }
 
     private String create(String reporter, String site, String category) {
+        return create(reporter,site,category,"",null);
+    }
+
+    String diagnostic(String reporter, String symptom, String scope) {
+        return create(reporter,"OA-SERVICE","DIAGNOSTIC",symptom,scope);
+    }
+
+    private String create(String reporter, String site, String category, String symptom, String scope) {
         // Serialize joins to a site/category, keeping simultaneous reports at other locations independent.
         List<String> handlers = db.queryForList("SELECT handler FROM collab_route WHERE site=? AND category=? FOR UPDATE",
             String.class, site, category);
+        if (!symptom.isEmpty() && (handlers.isEmpty() || !SupportService.onDuty(db,handlers.get(0))))
+            throw new ApiError(503,"SUPPORT_UNAVAILABLE");
         if (handlers.isEmpty()) throw invalid();
         directory.require(handlers.get(0));
         Instant now = clock.instant();
         List<String> recent = db.queryForList("""
-            SELECT id FROM collab_incident WHERE site=? AND category=? AND state<>'RESOLVED'
+            SELECT id FROM collab_incident WHERE site=? AND category=? AND symptom=? AND state<>'RESOLVED'
              AND created_at>? ORDER BY created_at DESC LIMIT 1 FOR UPDATE
-            """, String.class, site, category, Timestamp.from(now.minusSeconds(300)));
+            """, String.class, site, category, symptom, Timestamp.from(now.minusSeconds(300)));
+        // A reassigned seat must never pick up a receipt from its former scope.
+        if (scope!=null && !recent.isEmpty() && !db.queryForList("""
+            SELECT t.id FROM collab_ticket t JOIN oa_diagnostic d ON d.ticket_id=t.id
+             WHERE t.incident_id=? AND t.reporter=? AND d.owner_scope<>?
+            """,String.class,recent.get(0),reporter,scope).isEmpty()) recent=List.of();
         String incident;
         if (recent.isEmpty()) {
             incident = "INC-" + UUID.randomUUID();
-            db.update("INSERT INTO collab_incident(id,site,category,state,created_at,updated_at) VALUES (?,?,?,'OPEN',?,?)", incident,
-                site, category, Timestamp.from(now), Timestamp.from(now));
+            db.update("INSERT INTO collab_incident(id,site,category,state,created_at,updated_at,symptom) VALUES (?,?,?,'OPEN',?,?,?)", incident,
+                site, category, Timestamp.from(now), Timestamp.from(now), symptom);
         } else {
             incident = recent.get(0);
             List<String> mine = db.queryForList("SELECT id FROM collab_ticket WHERE reporter=? AND incident_id=?",

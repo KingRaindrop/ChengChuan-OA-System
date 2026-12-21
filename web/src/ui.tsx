@@ -1,6 +1,6 @@
 import {createContext,useContext,useEffect,useRef,type ReactNode} from 'react'
 import {X} from 'lucide-react'
-export const Warning=createContext('')
+export const Warning=createContext<ReactNode>(null)
 export function Modal({title,close,children,label}:{title:string;close:()=>void;children:ReactNode;label:string}){
   const ref=useRef<HTMLDialogElement>(null)
   const error=useContext(Warning)
@@ -14,7 +14,7 @@ export function Modal({title,close,children,label}:{title:string;close:()=>void;
     <div className="modal-body stack">
       <div className="between"><h2 className="section-title">{title}</h2><button className="icon-button" aria-label={label} onClick={close}><X size={21}/></button></div>
       {children}
-      {error&&<div role="alert" className="modal-error">{error}</div>}
+      {error}
     </div>
   </dialog>
 }

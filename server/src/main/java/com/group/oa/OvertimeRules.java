@@ -65,9 +65,13 @@ public class OvertimeRules {
             ORDER BY p.assignment_id
             """, String.class, personId, now, now);
         if (zones.isEmpty()) return 0;
-        ZoneId home = OvertimePolicyResolver.zone(zones.get(0));
-        LocalDate first = now.atZone(home).toLocalDate().withDayOfMonth(1);
-        Span month = new Span(first.atStartOfDay(home).toInstant(), first.plusMonths(1).atStartOfDay(home).toInstant());
+        return monthMinutes(personId, OvertimePolicyResolver.zone(zones.get(0)));
+    }
+
+    int monthMinutes(String personId, ZoneId zone) {
+        // Use the same month boundary as the selected seat's cap, across all of the person's seats.
+        LocalDate first = clock.instant().atZone(zone).toLocalDate().withDayOfMonth(1);
+        Span month = new Span(first.atStartOfDay(zone).toInstant(), first.plusMonths(1).atStartOfDay(zone).toInstant());
         Duration total = covered(occupied(personId, month), month);
         // Show any fraction as an occupied minute. The actual cap comparison uses exact instants.
         return Math.toIntExact(total.toMinutes() + (total.equals(Duration.ofMinutes(total.toMinutes())) ? 0 : 1));

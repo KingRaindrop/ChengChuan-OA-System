@@ -204,7 +204,16 @@ public class TimeService {
     }
 
     private void checkPunches(String person, LocalDate day, Period period) {
-        if (punches(person, day).stream().anyMatch(p -> period.includes(p.at().atZone(ZONE).getHour())))
+        List<Punch> existing = punches(person, day);
+        if (existing.isEmpty()) return;
+        if (existing.stream().anyMatch(p -> period.includes(p.at().atZone(ZONE).getHour())))
+            throw new ApiError(409, "TIME_HAS_PUNCH");
+        // onLeave treats two approved halves as FULL, including the lunch interval.
+        // Check that combined result while the person's account is locked, even at the last vote.
+        if (db.queryForObject("""
+            SELECT COUNT(*) FROM time_leave
+            WHERE person_id=? AND leave_day=? AND status='APPROVED' AND segment<>?
+            """, Integer.class, person, day, period.name()) > 0)
             throw new ApiError(409, "TIME_HAS_PUNCH");
     }
 

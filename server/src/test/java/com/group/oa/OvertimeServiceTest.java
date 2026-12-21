@@ -91,6 +91,39 @@ class OvertimeServiceTest {
     }
 
     @Test
+    void invalidOvertimeZoneDisablesOnlyTheAffectedSeatApplication() {
+        db.update("UPDATE ot_profile SET zone_id='Unknown/Invalid' WHERE id='a1'");
+        var affected = overtime.workspace(actor("a1"), new ArrayList<>());
+        assertEquals(false, affected.get("canApply"));
+        assertEquals(0, affected.get("monthCap"));
+        var other = overtime.workspace(actor("b1"), new ArrayList<>());
+        assertEquals(true, other.get("canApply"));
+        assertEquals("Asia/Shanghai", other.get("zone"));
+        denied("OT_POLICY", () -> submit("a1", plan()));
+    }
+
+    @Test
+    void monthlyUsageCountsAllAssignmentsInTheCurrentSeatsCalendarMonth() {
+        db.update("""
+            UPDATE ot_profile SET country_code='US',region_code='CA',zone_id='America/Los_Angeles',
+                work_system='SHIFT' WHERE id='b1'
+            """);
+        // Both seats see the same instant. In Shanghai it is March, in Los Angeles it is February.
+        Clock boundary = Clock.fixed(Instant.parse("2028-02-29T19:00:00Z"), ZoneOffset.UTC);
+        var localRules = new OvertimeRules(db, boundary);
+        var local = new OvertimeService(db, directory, boundary, localRules,
+            new OvertimeLedger(db, boundary, localRules));
+        // A Shanghai March reservation that is still in February in Los Angeles counts in both views.
+        local.command(actor("a1"), "overtime.apply", json().put("mode", "PLAN").put("reason", "跨岗")
+            .put("start", "2028-03-01T06:00+08:00").put("end", "2028-03-01T07:00+08:00"));
+        // The later reservation falls in March in both zones.
+        local.command(actor("a1"), "overtime.apply", json().put("mode", "PLAN").put("reason", "跨月")
+            .put("start", "2028-03-01T19:00+08:00").put("end", "2028-03-01T20:00+08:00"));
+        assertEquals(120, local.workspace(actor("a1"), new ArrayList<>()).get("monthMinutes"));
+        assertEquals(60, local.workspace(actor("b1"), new ArrayList<>()).get("monthMinutes"));
+    }
+
+    @Test
     void requestIsLocalToSeatAndTheTimeLockIsGlobalToPerson() {
         String id = submit("a1", plan());
         assertTrue(task("a1", id).own());
@@ -291,6 +324,7 @@ class OvertimeServiceTest {
         assertTrue(overtime.automatic(id));
         assertTrue(request("hr", id).canReview());
         db.update("DELETE FROM ot_reviewer WHERE assignment_id='hr'");
+        assertEquals(List.of(), overtime.workspace(actor("hr"), new ArrayList<>()).get("records"));
         denied("FORBIDDEN", () -> review(id, "ACCEPT"));
         assertEquals("REVIEW", stage(id));
     }

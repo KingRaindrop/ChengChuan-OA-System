@@ -43,7 +43,7 @@ public class FinanceService {
     private record Request(String id, String kind, String dept, String seat, String person,
                            String title, String titleKey, long cents, String project, String tail,
                            OffsetDateTime created, LocalDate day, String status, String tier,
-                           String reviewer, String reviewerPerson) {}
+                           String reviewer, String reviewerPerson, long reviewCents) {}
 
     private static final RowMapper<Request> REQUEST = (rs, n) -> new Request(
         rs.getString("id"), rs.getString("kind"), rs.getString("dept_id"),
@@ -51,7 +51,21 @@ public class FinanceService {
         rs.getString("title_key"), rs.getLong("amount_cents"), rs.getString("project"),
         rs.getString("invoice_tail"), rs.getObject("created_at", OffsetDateTime.class),
         rs.getObject("business_day", LocalDate.class), rs.getString("status"),
-        rs.getString("review_tier"), rs.getString("reviewer"), rs.getString("reviewer_person"));
+        rs.getString("review_tier"), rs.getString("reviewer"), rs.getString("reviewer_person"),
+        rs.getLong("review_cents"));
+
+    // Match the same direct links as related(), counting each commitment once (including r).
+    // Keep the aggregate internal: task details and ledger postings use only the individual amount.
+    private static final String REVIEW_QUERY = """
+        SELECT r.*,
+          CASE WHEN r.kind='PURCHASE' AND r.status='PENDING' AND r.reviewer IS NOT NULL THEN
+            (SELECT SUM(other.amount_cents) FROM fin_request other
+              WHERE other.kind='PURCHASE' AND other.status IN ('PENDING','APPROVED')
+                AND (other.project=r.project OR other.title_key=r.title_key
+                     OR (other.applicant_person=r.applicant_person AND other.business_day=r.business_day)))
+          ELSE r.amount_cents END AS review_cents
+        FROM fin_request r
+        """;
 
     @Transactional
     public void seed() {
@@ -81,8 +95,7 @@ public class FinanceService {
     }
 
     private List<Request> visible(Actor a) {
-        return db.query("""
-            SELECT * FROM fin_request
+        return db.query(REVIEW_QUERY + """
             WHERE (applicant=? AND applicant_person=? AND dept_id=?)
                OR (reviewer=? AND reviewer_person=?)
             ORDER BY created_at DESC,id
@@ -91,11 +104,18 @@ public class FinanceService {
 
     public Map<String, Object> view(Actor actor) {
         Actor a = current(actor);
-        Map<String, Object> result = db.queryForObject("""
+        Map<String, Object> result = db.query("""
             SELECT limit_cents,held_cents,used_cents FROM fin_budget WHERE dept_id=?
-            """, (rs, n) -> {
-            long cap = rs.getLong(1), held = rs.getLong(2), used = rs.getLong(3);
+            """, rs -> {
+            // A newly created department can read its workspace before budget allocation.
+            // Never create a budget here. Writes still require the atomic hold on an existing row.
+            boolean configured = rs.next();
+            long cap = configured ? rs.getLong(1) : 0L;
+            long held = configured ? rs.getLong(2) : 0L;
+            long used = configured ? rs.getLong(3) : 0L;
             Map<String, Object> values = new HashMap<>();
+            values.put("budgetConfigured", configured);
+            values.put("canSubmit", configured && a.managerId() != null);
             values.put("limitCents", cap);
             values.put("heldCents", held);
             values.put("usedCents", used);
@@ -111,7 +131,6 @@ public class FinanceService {
                 "invoiceTail", r.tail() == null ? "" : r.tail()));
         }
         result.put("details", details);
-        result.put("canSubmit", a.managerId() != null);
         return result;
     }
 
@@ -154,7 +173,9 @@ public class FinanceService {
         Actor owner = seats.get(r.seat());
         if (owner == null || !r.person().equals(owner.personId()) || !r.dept().equals(owner.deptId())
                 || r.reviewer() == null) return false;
-        Actor expected = reviewer(owner, "PURCHASE".equals(r.kind()), r.cents(), seats, grants, Set.of(), r.tier());
+        boolean purchase = "PURCHASE".equals(r.kind());
+        if (purchase && r.reviewCents() >= CONTROL) return false;
+        Actor expected = reviewer(owner, purchase, r.reviewCents(), seats, grants, Set.of(), r.tier());
         return expected != null && expected.assignmentId().equals(r.reviewer())
             && expected.personId().equals(r.reviewerPerson());
     }
@@ -226,7 +247,8 @@ public class FinanceService {
     private List<Request> related(String project, String titleKey, String person, LocalDate day) {
         gates("pr:" + project, "title:" + titleKey, "person:" + person + day);
         return db.query("""
-            SELECT * FROM fin_request WHERE kind='PURCHASE' AND status IN ('PENDING','APPROVED')
+            SELECT *, amount_cents AS review_cents FROM fin_request
+            WHERE kind='PURCHASE' AND status IN ('PENDING','APPROVED')
               AND (project=? OR title_key=? OR (applicant_person=? AND business_day=?))
             ORDER BY id FOR UPDATE
             """, REQUEST, project, titleKey, person, day);
@@ -300,9 +322,11 @@ public class FinanceService {
     }
 
     private Map<String, String> decide(Actor a, String id, String decision) {
-        List<Request> requests = db.query("SELECT * FROM fin_request WHERE id=? FOR UPDATE", REQUEST, id);
-        if (requests.isEmpty()) throw new ApiError(403, "FORBIDDEN");
-        Request r = requests.get(0);
+        // Hold the same request row that related() locks before adding another purchase.
+        // Read the live aggregate only after any concurrent submitter has committed.
+        if (db.queryForList("SELECT id FROM fin_request WHERE id=? FOR UPDATE", String.class, id).isEmpty())
+            throw new ApiError(403, "FORBIDDEN");
+        Request r = db.queryForObject(REVIEW_QUERY + " WHERE r.id=?", REQUEST, id);
         boolean withdraw = "WITHDRAW".equals(decision);
         boolean allowed = withdraw
             ? a.assignmentId().equals(r.seat()) && a.personId().equals(r.person()) && a.deptId().equals(r.dept())

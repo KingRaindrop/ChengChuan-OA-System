@@ -18,6 +18,7 @@ class FinanceServiceTest {
     @Autowired FinanceService finance;
     @Autowired Directory directory;
     @Autowired JdbcTemplate db;
+    @Autowired WorkspaceService workspace;
 
     private ObjectNode body() { return JsonNodeFactory.instance.objectNode(); }
     private Actor seat(String seat) { return directory.require(seat); }
@@ -38,6 +39,26 @@ class FinanceServiceTest {
     }
     private void denied(String expected, Runnable work) {
         assertEquals(expected, assertThrows(ApiError.class, work::run).code());
+    }
+
+    @Test
+    void missingBudgetDoesNotBreakTheWorkspaceOrAllowUnfundedRequests() {
+        db.update("DELETE FROM fin_budget WHERE dept_id='B'");
+        String token = (String) workspace.session("", "b2", true, "missing-budget").get("token");
+        var home = workspace.view(token);
+        assertNotNull(home.get("time"));
+        var budget = (Map<?, ?>) home.get("finance");
+        assertEquals(false, budget.get("budgetConfigured"));
+        assertEquals(false, budget.get("canSubmit"));
+        for (String field : new String[] {"limit", "held", "used", "available"}) {
+            assertEquals(0L, budget.get(field + "Cents"));
+        }
+        assertEquals(true, finance.view(seat("a2")).get("budgetConfigured"));
+        denied("BUDGET_EXCEEDED", () -> create("b2", "expense", "无预算", 100, "UNFUNDED01"));
+        denied("BUDGET_EXCEEDED", () -> create("b2", "purchase", "无预算", 100, "UNFUNDED02"));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM fin_invoice WHERE invoice_key='UNFUNDED01'", Integer.class));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM fin_request WHERE dept_id='B'", Integer.class));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM fin_budget WHERE dept_id='B'", Integer.class));
     }
 
     @Test
@@ -121,6 +142,28 @@ class FinanceServiceTest {
         String other = create("b1", "purchase", "单独采购支架", 360_000, "BETA");
         assertEquals("FIN_CONTROL", task("b1", other).progress());
         assertEquals("FIN_COMMITTED", task("a1", first).progress());
+    }
+
+    @Test
+    void loweringApprovalLimitRechecksTheCombinedPurchaseAmountBeforeDecision() {
+        String first = create("a1", "purchase", "会议终端", 170_000, "RND-39");
+        String second = create("a1", "purchase", "会议支架", 130_000, "rnd39");
+        assertTrue(task("ma", first).canDecide());
+        assertTrue(task("ma", second).canDecide());
+        long held = amount("a1", "held");
+        db.update("UPDATE fin_authority SET purchase_cap=200000 WHERE seat_id='ma'");
+        assertEquals("FIN_BLOCKED", task("a1", first).progress());
+        assertEquals("FIN_BLOCKED", task("a1", second).progress());
+        assertFalse(((Map<?, ?>) finance.view(seat("ma")).get("details")).containsKey(first));
+        denied("FORBIDDEN", () -> decide("ma", second, "APPROVE"));
+        assertEquals(held, amount("a1", "held"));
+        db.update("UPDATE fin_authority SET purchase_cap=300000 WHERE seat_id='ma'");
+        decide("ma", first, "APPROVE");
+        // An approved purchase still counts towards the reviewer's obligation.
+        db.update("UPDATE fin_authority SET purchase_cap=200000 WHERE seat_id='ma'");
+        denied("FORBIDDEN", () -> decide("ma", second, "APPROVE"));
+        decide("a1", second, "WITHDRAW");
+        assertEquals(held - 130_000, amount("a1", "held"));
     }
 
     @Test

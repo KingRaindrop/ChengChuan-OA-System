@@ -47,12 +47,16 @@ public class CollabService {
     }
 
     public Object command(Actor actor, String action, JsonNode body) {
+        return command(actor,action,body,null);
+    }
+
+    Object command(Actor actor, String action, JsonNode body, String scope) {
         Actor me = directory.require(actor.assignmentId());
         return switch (action) {
             case "collab.send" -> send(me, body);
             case "collab.read" -> read(me, body);
             case "collab.preview" -> preview(me, body);
-            case "collab.ticket", "collab.progress", "collab.confirm" -> desk.command(me, action, body);
+            case "collab.ticket", "collab.progress", "collab.confirm" -> desk.command(me, action, body, scope);
             default -> throw new ApiError(400, "UNKNOWN_ACTION");
         };
     }
@@ -256,6 +260,10 @@ public class CollabService {
     }
 
     public Map<String,Object> view(Actor actor) {
+        return view(actor,null);
+    }
+
+    Map<String,Object> view(Actor actor,String scope) {
         Actor me = directory.require(actor.assignmentId());
         Map<String,Actor> active = directoryIndex();
         List<Contact> contacts = active.values().stream().filter(other -> allowed(me, other))
@@ -270,7 +278,7 @@ public class CollabService {
         lastPreview(me).ifPresent(p -> view.put("preview", p));
         view.put("messages", messages);
         view.put("unread", messages.stream().filter(m -> m.message().unread()).count());
-        desk.addView(me, view);
+        desk.addView(me, view,scope);
         return view;
     }
 }

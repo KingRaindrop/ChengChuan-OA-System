@@ -56,7 +56,9 @@
 }
 .cl-body { margin: 0 0 14px; }
 .cl-body p, .cl-reader p { white-space: pre-wrap; line-height: 1.85; }
-.cl-ticket { display: grid; gap: 12px; padding: 16px 0; font-size: 14px; }
+.cl-ticket { display: grid; gap: 12px; padding: 16px 0; font-size: 14px; overflow-wrap: anywhere; }
+.cl-identifiers { display: grid; gap: 4px; color: var(--oa-muted); font-size: 12px; }
+.cl-identifiers code { user-select: all; color: var(--oa-secondary); }
 .cl-ticket:last-child { padding-bottom: 0; }
 .cl-grid .cl-reader {
   user-select: none; min-height: 245px; position: relative;

@@ -1,10 +1,31 @@
-"""Recount rows without Java, the pilot database or the load generator. No network I/O."""
+"""Recount archived rows offline. Optionally require a successful run of the local 05 ZIP."""
+import argparse
 import csv
+import hashlib
+import io
 import json
 import math
 import sys
+import zipfile
 from collections import Counter
 from pathlib import Path
+
+
+def selected_package(pilot05):
+    name = "oas-pilot-05.zip" if pilot05 else "oas-pilot-04.zip"
+    archive = Path(__file__).resolve().parents[2] / "output" / name
+    checksum = archive.with_suffix(".zip.sha256")
+    if not archive.is_file() or not checksum.is_file():
+        sys.exit(f"Missing {name} or its .sha256 file in {archive.parent}")
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest().upper()
+    assert digest == checksum.read_text(encoding="utf8").split()[0].upper(), f"Wrong checksum for {name}"
+    if pilot05:
+        # Reject an older ZIP renamed to 05 even when its checksum file was regenerated.
+        with zipfile.ZipFile(archive) as bundle:
+            with zipfile.ZipFile(io.BytesIO(bundle.read("oas-pilot/lib/oas-pilot.jar"))) as jar:
+                for resource in ("status-page.js", "status-page.css", "tokens.css"):
+                    assert jar.getinfo("static/" + resource).file_size > 0, resource
+    return archive, digest
 
 
 def read_csv(path):
@@ -84,9 +105,25 @@ def verified(path):
 
 
 if __name__=="__main__":
-    if not __debug__ or len(sys.argv)<2:
-        raise SystemExit("python verify.py <result-dir> [<comparison-dir>]")
-    sets=[verified(Path(arg)) for arg in sys.argv[1:]]
+    if not __debug__:
+        sys.exit("Assertions are required. Run without -O.")
+    parser=argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--pilot05", action="store_true",
+                        help="Require matching local 05 ZIP, passing checks and an observed in-flight interruption")
+    parser.add_argument("folders", nargs="+", type=Path, metavar="result-dir")
+    args=parser.parse_args()
+    sets=[verified(folder) for folder in args.folders]
+    if args.pilot05:
+        archive,sha=selected_package(True)
+        for data,rows in sets:
+            meta=data["meta"]
+            assert meta["sha256"]==sha and meta["variant"]=="packaged", "Not a run of the selected 05 ZIP"
+            assert meta.get("interrupted_after_send",0)>0, "No interrupted request after transmission"
+            assert data["db"] and data["checks"] and all(c["passed"] for c in data["checks"]), "Failed checks"
+            assert data["db"]["server_diagnostics"] == sum(r["status"].startswith("4") for r in rows)
+            assert data["db"]["uncorrelated_diagnostics"] == data["db"]["unsolicited_tickets"] == 0
+            assert all(r["valid"]=="1" for r in rows), "Unexpected response"
+            print("Verified successful packaged run",archive.name,sha)
     if len(sets)==2:
         (a,rows),(b,other)=sets
         assert a["meta"]["sha256"]==b["meta"]["sha256"] and a["meta"]["fixture"]==b["meta"]["fixture"]

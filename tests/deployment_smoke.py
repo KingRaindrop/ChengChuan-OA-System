@@ -1,7 +1,7 @@
 """Exercise the Windows delivery ZIP, then restore a stopped H2 backup on another port."""
 from pathlib import Path
+import argparse
 import ctypes
-import hashlib
 import json
 import os
 import shutil
@@ -15,13 +15,14 @@ import urllib.request
 import uuid
 import zipfile
 import psutil
+from seal_distribution import PILOT05, check_digest, check_error_pages
 
 ROOT = Path(__file__).resolve().parents[1]
-ZIP = ROOT / "output/oas-pilot.zip"
+ZIP = ROOT / "output/oas-pilot-04.zip"
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def run_copy(folder, original):
+def run_copy(folder, original, pilot05):
     port = 18080 if original else 18081
     url = f"http://127.0.0.1:{port}"
     app = folder / "oas-pilot"
@@ -67,6 +68,8 @@ def run_copy(folder, original):
             assert status.strip() == b"200"
             with HTTP.open(url + "/", timeout=6) as r:
                 assert r.status == 200 and b"/assets/" in r.read()
+            if pilot05:
+                check_error_pages(url)
             token = api("demo/session", body={"assignmentId": "ma"})["token"]
             state = api("workspace", token)
             assert "沈清和" in json.dumps(state["actor"], ensure_ascii=False)
@@ -112,38 +115,44 @@ def run_copy(folder, original):
                 assert b"Shutdown completed" in log.read_bytes(), "H2 pool did not close cleanly"
 
 
-def main():
-    expected = ZIP.with_suffix(".zip.sha256").read_text().split()[0]
-    assert hashlib.sha256(ZIP.read_bytes()).hexdigest().upper() == expected
+def main(pilot05):
+    archive = PILOT05 if pilot05 else ZIP
+    check_digest(archive)
     with tempfile.TemporaryDirectory(prefix="OA deployment ") as tmp:
         root = Path(tmp)
-        with zipfile.ZipFile(ZIP) as z:
+        with zipfile.ZipFile(archive) as z:
             assert z.testzip() is None and not any(".oa-data" in name for name in z.namelist())
         for name in ("install", "restored"):
             (root / name).mkdir()
-            subprocess.run(["tar.exe", "-xf", ZIP, "-C", root/name], check=True)
-        ids = run_copy(root / "install", True)
+            subprocess.run(["tar.exe", "-xf", archive, "-C", root/name], check=True)
+        ids = run_copy(root / "install", True, pilot05)
         data = Path("oas-pilot/.oa-data")
         assert (root / "install" / data / "oa.mv.db").is_file()
         shutil.copytree(root / "install" / data, root / "backup")
         shutil.copytree(root / "backup", root / "restored" / data)
-        recovered = run_copy(root / "restored", False)
+        recovered = run_copy(root / "restored", False, pilot05)
         assert ids == recovered
         print("ZIP digest, clean shutdown, offline copy, restored IDs and settings passed")
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        sys.exit("Assertions are required. Run without -O.")
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--pilot05", action="store_true", help="Check the 05 ZIP instead of 04")
+    parser.add_argument("--in-private-console", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
     if os.name != "nt":
         sys.exit("This distribution test uses Windows tar.exe and Start-OA.cmd")
-    if sys.argv[1:] == ["--in-private-console"]:
+    if args.in_private_console:
         # A launcher might otherwise pass an inherited CTRL_C ignore flag to the JVM.
         if not ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False):
             sys.exit("Could not initialise the test console")
         signal.signal(signal.SIGINT, lambda *_: None)
-        main()
+        main(args.pilot05)
     else:
         result = subprocess.run([sys.executable, "-X", "utf8", str(Path(__file__).resolve()),
-                                 "--in-private-console"], creationflags=subprocess.CREATE_NO_WINDOW,
+                                 "--in-private-console", *sys.argv[1:]], creationflags=subprocess.CREATE_NO_WINDOW,
                                 capture_output=True, encoding="utf-8", errors="replace")
         print(result.stdout, end="")
         print(result.stderr, end="", file=sys.stderr)
